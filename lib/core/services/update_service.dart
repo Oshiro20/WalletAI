@@ -9,6 +9,8 @@ import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../data/datasources/notification_service.dart';
 
 /// Modelo simplificado para el lanzamiento de GitHub
 class GithubRelease {
@@ -30,8 +32,15 @@ class GithubRelease {
         .toList();
     final apks = assets
         .where(
-          (asset) =>
-              (asset['name']?.toString().toLowerCase() ?? '').endsWith('.apk'),
+          (asset) {
+            final name = (asset['name']?.toString().toLowerCase() ?? '');
+            final state =
+                (asset['state']?.toString().toLowerCase() ?? 'uploaded');
+            final url = asset['browser_download_url']?.toString() ?? '';
+            return name.endsWith('.apk') &&
+                state == 'uploaded' &&
+                url.isNotEmpty;
+          },
         )
         .toList();
     if (apks.isEmpty) {
@@ -64,15 +73,24 @@ class GithubRelease {
 }
 
 class UpdateService {
-  final Dio _dio = Dio();
+  static const _notifPrefKey = 'walletai_notif_last_notified_version';
+  final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 12),
+      receiveTimeout: const Duration(seconds: 12),
+    ),
+  );
   final _logger = Logger();
   final String repoPath = 'Oshiro20/WalletAI';
 
   /// Verifica si hay una nueva versión disponible
-  Future<GithubRelease?> checkForUpdate() async {
+  Future<GithubRelease?> checkForUpdate({
+    bool rethrowOnNetworkError = false,
+  }) async {
     try {
       final response = await _dio.get(
         'https://api.github.com/repos/$repoPath/releases/latest',
+        options: Options(headers: {'Accept': 'application/vnd.github+json'}),
       );
 
       if (response.statusCode == 200) {
@@ -84,11 +102,50 @@ class UpdateService {
         }
       }
     } catch (e) {
-      // Silenciamos errores de red o API para no interrumpir al usuario
       _logger.e('Error al verificar actualización: $e');
+      if (rethrowOnNetworkError) rethrow;
     }
 
     return null;
+  }
+
+  /// Verifica actualizaciones en segundo plano y dispara notificación local
+  /// deduplicada solo cuando el APK ya está subido y disponible.
+  Future<bool> checkForUpdateAndNotify({
+    bool rethrowOnNetworkError = false,
+  }) async {
+    final release = await checkForUpdate(
+      rethrowOnNetworkError: rethrowOnNetworkError,
+    );
+    if (release == null) return false;
+    return notifyIfNewerVersion(release.tagName);
+  }
+
+  /// Dispara notificación de actualización si [latestTag] es superior a la
+  /// instalada y aún no fue notificada (reutilizable desde WorkManager y FCM).
+  Future<bool> notifyIfNewerVersion(
+    String latestTag, {
+    String? customBody,
+  }) async {
+    try {
+      final packageInfo = await PackageInfo.fromPlatform();
+      if (!isVersionGreater(latestTag, packageInfo.version)) {
+        return false;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final lastNotified = prefs.getString(_notifPrefKey);
+      if (lastNotified == latestTag) return false;
+
+      await prefs.setString(_notifPrefKey, latestTag);
+      await NotificationService().showUpdateNotification(
+        version: latestTag,
+        customBody: customBody,
+      );
+      return true;
+    } catch (e) {
+      _logger.e('Error en notifyIfNewerVersion: $e');
+      return false;
+    }
   }
 
   /// Compara dos versiones semánticas soportando prefijo 'v' y sufijos +build / -pre.

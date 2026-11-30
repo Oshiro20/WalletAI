@@ -4,9 +4,17 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión a notificar por FCM (ej. v1.8.2)'
+        required: true
 
 jobs:
   release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,3 +38,56 @@ jobs:
             > MyLifeOS detectará esta versión automáticamente y te notificará.
           draft: false
           prerelease: false
+
+  notify-fcm:
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send FCM Update Push (optional)
+        env:
+          FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
+          VERSION: ${{ github.event.release.tag_name || github.event.inputs.version }}
+        run: |
+          if [ -z "$FCM_SERVICE_ACCOUNT_JSON" ] || [ -z "$VERSION" ]; then
+            echo "Sin FCM_SERVICE_ACCOUNT_JSON o VERSION: omitiendo push instantáneo."
+            exit 0
+          fi
+          pip install -q google-auth requests
+          python3 - <<'PY'
+          import json, os, requests
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import Request
+
+          info = json.loads(os.environ["FCM_SERVICE_ACCOUNT_JSON"])
+          project_id = info["project_id"]
+          creds = service_account.Credentials.from_service_account_info(
+              info,
+              scopes=["https://www.googleapis.com/auth/firebase.messaging"],
+          )
+          creds.refresh(Request())
+          version = os.environ["VERSION"]
+          url = f"https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
+          payload = {
+              "message": {
+                  "topic": "releases_walletai",
+                  "android": {"priority": "high"},
+                  "data": {
+                      "type": "app_update",
+                      "app": "walletai",
+                      "version": version,
+                      "body": f"WalletAI {version} ya está lista para descargar e instalar.",
+                  },
+              }
+          }
+          resp = requests.post(
+              url,
+              headers={
+                  "Authorization": f"Bearer {creds.token}",
+                  "Content-Type": "application/json",
+              },
+              json=payload,
+              timeout=20,
+          )
+          print("FCM status:", resp.status_code, resp.text)
+          resp.raise_for_status()
+          PY

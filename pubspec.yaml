@@ -1,7 +1,7 @@
 name: wallet_ai
 description: WalletAI - Tu asistente financiero inteligente con IA
 publish_to: 'none'
-version: 1.8.1+35
+version: 1.8.2+36
 
 environment:
   sdk: '>=3.10.0 <4.0.0'
@@ -45,6 +45,8 @@ dependencies:
   
   # Notificaciones
   flutter_local_notifications: ^18.0.1
+  firebase_core: ^3.12.1
+  firebase_messaging: ^15.2.4
   timezone: ^0.9.4
   flutter_timezone: ^5.0.1
   flutter_localizations:

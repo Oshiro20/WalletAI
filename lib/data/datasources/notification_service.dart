@@ -760,4 +760,36 @@ class NotificationService {
 
     await prefs.setStringList(_prefRecurringIds, scheduledIds);
   }
+
+  /// Muestra una notificación de alta prioridad cuando existe una nueva versión
+  /// de WalletAI lista con APK (disparada desde WorkManager o vía FCM).
+  Future<void> showUpdateNotification({
+    required String version,
+    String? customBody,
+  }) async {
+    await initialize();
+    const androidDetails = AndroidNotificationDetails(
+      'walletai_updates_v2',
+      'Actualizaciones de WalletAI',
+      channelDescription:
+          'Avisos inmediatos cuando hay una nueva versión de WalletAI lista.',
+      importance: Importance.max,
+      priority: Priority.max,
+      icon: '@mipmap/ic_launcher',
+      actions: [
+        AndroidNotificationAction(
+          'open_update_walletai',
+          '⬇️ Actualizar ahora',
+          showsUserInterface: true,
+        ),
+      ],
+    );
+    await _plugin.show(
+      9101,
+      '✨ Nueva versión de WalletAI ($version)',
+      customBody ?? 'WalletAI $version está lista. Toca para descargar e instalar.',
+      const NotificationDetails(android: androidDetails),
+      payload: 'update_walletai',
+    );
+  }
 }

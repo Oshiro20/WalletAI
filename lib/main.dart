@@ -6,6 +6,7 @@ import 'package:home_widget/home_widget.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'data/datasources/notification_service.dart';
 import 'data/datasources/auto_sync_service.dart';
+import 'core/services/fcm_update_service.dart';
 import 'app.dart';
 
 // Callback de background para refrescar widgets desde el sistema
@@ -41,6 +42,10 @@ Future<void> main() async {
   // Inicializar servicio de sincronización automática y alertas en segundo plano (Workmanager)
   await AutoSyncService().initialize();
   await AutoSyncService().registerBackgroundAlertsTask();
+  await AutoSyncService().registerBackgroundUpdatesTask();
+
+  // Inicializar push instantáneo FCM (silencioso si aún falta google-services.json)
+  await FcmUpdateService.initialize();
 
   // Configurar manejo de errores global para UI
   ErrorWidget.builder = (FlutterErrorDetails details) {

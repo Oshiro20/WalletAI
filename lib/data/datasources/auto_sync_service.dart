@@ -5,9 +5,11 @@ import '../database/drift_database.dart';
 import 'backup_service.dart';
 import 'cloud_account_service.dart';
 import 'notification_service.dart';
+import '../../core/services/update_service.dart';
 
 const String syncTaskKey = 'com.walletai.autosync.backup';
 const String alertsTaskKey = 'com.walletai.background.alerts';
+const String updatesTaskKey = 'com.walletai.background.updates';
 const String kAutoSyncEnabledKey = 'auto_sync_enabled';
 const String kAutoSyncFrequencyKey = 'auto_sync_frequency';
 const String kAutoSyncDestinationKey = 'auto_sync_destination';
@@ -24,6 +26,18 @@ const String kAutoSyncLastTimeKey = 'auto_sync_last_time';
 void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     WidgetsFlutterBinding.ensureInitialized();
+
+    if (task == updatesTaskKey) {
+      try {
+        await UpdateService().checkForUpdateAndNotify(
+          rethrowOnNetworkError: true,
+        );
+        return Future.value(true);
+      } catch (e) {
+        debugPrint('[BackgroundUpdates] Reintento programado: $e');
+        return Future.value(false);
+      }
+    }
 
     if (task == alertsTaskKey) {
       AppDatabase? bgDb;
@@ -130,6 +144,20 @@ class AutoSyncService {
       frequency: const Duration(hours: 12),
       constraints: Constraints(networkType: NetworkType.notRequired),
       existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
+    );
+  }
+
+  /// Registra chequeo periódico dedicado de actualizaciones cada 2h con red
+  /// obligatoria y reintento exponencial si falla la conexión.
+  Future<void> registerBackgroundUpdatesTask() async {
+    await Workmanager().registerPeriodicTask(
+      'wallet_ai_background_updates_id',
+      updatesTaskKey,
+      frequency: const Duration(hours: 2),
+      constraints: Constraints(networkType: NetworkType.connected),
+      backoffPolicy: BackoffPolicy.exponential,
+      backoffPolicyDelay: const Duration(minutes: 15),
+      existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
     );
   }
 
