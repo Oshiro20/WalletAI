@@ -6,6 +6,7 @@ import '../../../core/services/subcategory_learning_service.dart';
 import '../../../data/database/drift_database.dart';
 import '../../../data/datasources/groq_service.dart';
 import '../../../data/datasources/receipt_scanner_service.dart';
+import '../../../data/datasources/voice_service.dart';
 import '../../providers/service_providers.dart';
 import '../../providers/database_providers.dart';
 import '../../screens/transactions/widgets/add_receipt_items_screen.dart';
@@ -199,22 +200,26 @@ class VoiceInputButton extends ConsumerWidget {
             if (aiData != null) {
               final rawItems = aiData['items'];
               if (rawItems is List && rawItems.length >= 2) {
-                multiItems = rawItems.whereType<Map>().map((m) {
-                  final map = Map<String, dynamic>.from(m);
-                  return ReceiptItem(
-                    name: map['nombre']?.toString() ?? 'Producto',
-                    price: (map['monto'] as num?)?.toDouble() ?? 0.0,
-                    quantity: (map['cantidad'] as num?)?.toDouble() ?? 1.0,
-                    unit: map['unidad']?.toString() ?? 'UND',
-                    category: map['categoria']?.toString(),
-                    subcategory: map['subcategoria']?.toString(),
-                  );
-                }).where((i) => i.price > 0).toList();
+                multiItems = rawItems
+                    .whereType<Map>()
+                    .map((m) {
+                      final map = Map<String, dynamic>.from(m);
+                      return ReceiptItem(
+                        name: map['nombre']?.toString() ?? 'Producto',
+                        price: (map['monto'] as num?)?.toDouble() ?? 0.0,
+                        quantity: (map['cantidad'] as num?)?.toDouble() ?? 1.0,
+                        unit: map['unidad']?.toString() ?? 'UND',
+                        category: map['categoria']?.toString(),
+                        subcategory: map['subcategoria']?.toString(),
+                      );
+                    })
+                    .where((i) => i.price > 0)
+                    .toList();
               }
 
               final suggestedCatName = aiData['categoria_sugerida']?.toString();
-              final suggestedSubName =
-                  aiData['subcategoria_sugerida']?.toString();
+              final suggestedSubName = aiData['subcategoria_sugerida']
+                  ?.toString();
               String? catId = _matchCategoryId(suggestedCatName, categories);
               String? subcatId = _matchSubcategoryId(
                 suggestedSubName,
@@ -327,7 +332,9 @@ class VoiceInputButton extends ConsumerWidget {
                   receipt: ScannedReceipt(
                     amount: total,
                     date: DateTime.now(),
-                    merchant: payload?['description']?.toString() ?? 'Dictado por voz',
+                    merchant:
+                        payload?['description']?.toString() ??
+                        'Dictado por voz',
                     items: multiItems,
                     currency: payload?['currency']?.toString() ?? 'PEN',
                     rawText: result.trim(),
@@ -379,6 +386,8 @@ class _VoiceListeningDialogState extends ConsumerState<VoiceListeningDialog> {
   bool _hasCompleted = false;
   bool _hasError = false;
   bool _triedOnDevice = false;
+  int _listenSessionId = 0;
+  bool _sessionFinalized = false;
 
   @override
   void initState() {
@@ -389,6 +398,7 @@ class _VoiceListeningDialogState extends ConsumerState<VoiceListeningDialog> {
 
   @override
   void dispose() {
+    _listenSessionId++;
     _transcriptCtrl.dispose();
     if (!_hasCompleted) {
       ref.read(voiceServiceProvider).cancel();
@@ -397,10 +407,10 @@ class _VoiceListeningDialogState extends ConsumerState<VoiceListeningDialog> {
   }
 
   void _syncControllerFromChunks() {
-    final combined = [
-      if (_committedText.trim().isNotEmpty) _committedText.trim(),
-      if (_liveChunk.trim().isNotEmpty) _liveChunk.trim(),
-    ].join(' ');
+    final combined = VoiceService.mergeTranscriptChunk(
+      _committedText,
+      _liveChunk,
+    );
     _transcriptCtrl.value = TextEditingValue(
       text: combined,
       selection: TextSelection.collapsed(offset: combined.length),
@@ -409,10 +419,10 @@ class _VoiceListeningDialogState extends ConsumerState<VoiceListeningDialog> {
 
   void _commitCurrentChunk() {
     if (_liveChunk.trim().isNotEmpty) {
-      _committedText = [
-        if (_committedText.trim().isNotEmpty) _committedText.trim(),
-        _liveChunk.trim(),
-      ].join(' ');
+      _committedText = VoiceService.mergeTranscriptChunk(
+        _committedText,
+        _liveChunk,
+      );
       _liveChunk = '';
       _syncControllerFromChunks();
     } else {
@@ -421,6 +431,8 @@ class _VoiceListeningDialogState extends ConsumerState<VoiceListeningDialog> {
   }
 
   Future<void> _pauseListening() async {
+    _listenSessionId++;
+    _sessionFinalized = true;
     await ref.read(voiceServiceProvider).stop();
     if (!mounted) return;
     setState(() {
@@ -434,6 +446,8 @@ class _VoiceListeningDialogState extends ConsumerState<VoiceListeningDialog> {
     final clean = _transcriptCtrl.text.trim();
     if (clean.isEmpty || _hasCompleted || !mounted) return;
     _hasCompleted = true;
+    _listenSessionId++;
+    _sessionFinalized = true;
     await ref.read(voiceServiceProvider).stop();
     if (mounted) {
       Navigator.of(context).pop(clean);
@@ -441,6 +455,8 @@ class _VoiceListeningDialogState extends ConsumerState<VoiceListeningDialog> {
   }
 
   Future<void> _startListening({bool onDevice = false}) async {
+    final sessionId = ++_listenSessionId;
+    _sessionFinalized = false;
     _committedText = _transcriptCtrl.text.trim();
     _liveChunk = '';
     if (mounted) {
@@ -458,17 +474,23 @@ class _VoiceListeningDialogState extends ConsumerState<VoiceListeningDialog> {
     await voiceService.listen(
       onDevice: onDevice,
       onResult: (text, isFinal) {
-        if (!mounted || _hasCompleted) return;
+        if (!mounted ||
+            _hasCompleted ||
+            sessionId != _listenSessionId ||
+            _sessionFinalized) {
+          return;
+        }
         setState(() {
           _liveChunk = text;
           _syncControllerFromChunks();
           if (isFinal) {
+            _sessionFinalized = true;
             _commitCurrentChunk();
           }
         });
       },
       onStatus: (status) {
-        if (!mounted || _hasCompleted) return;
+        if (!mounted || _hasCompleted || sessionId != _listenSessionId) return;
         if (status == 'unavailable') {
           setState(() {
             _isListening = false;
@@ -481,7 +503,10 @@ class _VoiceListeningDialogState extends ConsumerState<VoiceListeningDialog> {
         final isFinished = status == 'done' || status == 'notListening';
         if (isFinished) {
           setState(() {
-            _commitCurrentChunk();
+            if (!_sessionFinalized) {
+              _sessionFinalized = true;
+              _commitCurrentChunk();
+            }
             _isListening = false;
             _status = _transcriptCtrl.text.trim().isNotEmpty
                 ? 'Pausado · toca "Seguir hablando" para agregar más o "Listo" para registrar'
@@ -497,19 +522,24 @@ class _VoiceListeningDialogState extends ConsumerState<VoiceListeningDialog> {
         }
       },
       onError: (errorMsg) {
-        if (!mounted || _hasCompleted) return;
+        if (!mounted || _hasCompleted || sessionId != _listenSessionId) return;
         final isNetworkError = errorMsg.toLowerCase().contains('network');
         if (isNetworkError && !_triedOnDevice) {
           _triedOnDevice = true;
-          Future.microtask(() {
+          _sessionFinalized = true;
+          Future.microtask(() async {
+            await ref.read(voiceServiceProvider).cancel();
             if (mounted && !_hasCompleted) {
-              _startListening(onDevice: true);
+              await _startListening(onDevice: true);
             }
           });
           return;
         }
         setState(() {
-          _commitCurrentChunk();
+          if (!_sessionFinalized) {
+            _sessionFinalized = true;
+            _commitCurrentChunk();
+          }
           _isListening = false;
           _hasError = _transcriptCtrl.text.trim().isEmpty;
           _status = _transcriptCtrl.text.trim().isNotEmpty

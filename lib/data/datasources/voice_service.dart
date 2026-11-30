@@ -10,6 +10,64 @@ class VoiceService {
   void Function(String)? _statusListener;
   void Function(String)? _errorListener;
 
+  static String _normalizeForCompare(String input) => input
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^\p{L}\p{N}\s]', unicode: true), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  /// Combina el texto ya confirmado ([committed]) con un nuevo fragmento ([liveChunk])
+  /// evitando duplicaciones típicas del `SpeechRecognizer` de Android (reemisión de
+  /// `finalResult`, buffer acumulado repetido o solapamiento de palabras finales).
+  static String mergeTranscriptChunk(String committed, String liveChunk) {
+    final base = committed.trim();
+    final incoming = liveChunk.trim();
+    if (incoming.isEmpty) return base;
+    if (base.isEmpty) return incoming;
+
+    final baseNorm = _normalizeForCompare(base);
+    final incNorm = _normalizeForCompare(incoming);
+    if (incNorm.isEmpty) return base;
+    if (baseNorm.isEmpty) return incoming;
+
+    // Duplicado exacto o el texto confirmado ya termina con el fragmento entrante
+    if (incNorm == baseNorm || baseNorm.endsWith(incNorm)) {
+      return base;
+    }
+
+    // Android reenvió el texto previo completo más palabras nuevas
+    if (incNorm.startsWith(baseNorm)) {
+      return incoming;
+    }
+
+    // Solapamiento parcial de palabras (sufijo de base == prefijo de incoming)
+    final baseWords = base.split(RegExp(r'\s+'));
+    final incWords = incoming.split(RegExp(r'\s+'));
+    final baseNormWords = baseWords.map(_normalizeForCompare).toList();
+    final incNormWords = incWords.map(_normalizeForCompare).toList();
+    final maxOverlap =
+        baseNormWords.length < incNormWords.length
+            ? baseNormWords.length
+            : incNormWords.length;
+
+    for (var overlap = maxOverlap; overlap >= 1; overlap--) {
+      var matches = true;
+      for (var i = 0; i < overlap; i++) {
+        if (baseNormWords[baseNormWords.length - overlap + i] !=
+            incNormWords[i]) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) {
+        final tail = incWords.sublist(overlap);
+        return tail.isEmpty ? base : '$base ${tail.join(' ')}';
+      }
+    }
+
+    return '$base $incoming';
+  }
+
   Future<bool> initialize() {
     if (_isAvailable) return Future.value(true);
     return _initFuture ??= _speech
@@ -73,6 +131,12 @@ class VoiceService {
     }
 
     final localeId = _cachedLocaleId ??= await _resolveSpanishLocaleId();
+
+    // Cancelar cualquier sesión residual antes de iniciar una nueva para evitar
+    // callbacks cruzados o resultados finales duplicados.
+    if (_speech.isListening) {
+      await _speech.cancel();
+    }
 
     await _speech.listen(
       onResult: (result) {
