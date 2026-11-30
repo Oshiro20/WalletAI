@@ -8,11 +8,13 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../data/database/drift_database.dart';
 import '../../data/datasources/cloud_account_service.dart';
 import '../../data/repositories/transaction_repository_impl.dart';
 import '../config/app_config.dart';
+import 'bank_notification_parser.dart';
 import 'mylifeos_integration_service.dart';
 
 /// Servicio unificado de sincronización de ecosistema (WalletAI <-> MyLifeOS).
@@ -83,6 +85,75 @@ class EcosystemSyncService {
 
     final contextParam = params['context'];
     final host = uri.host;
+
+    if (host == 'bank-detected') {
+      final eventId = params['id'];
+      if (eventId != null && eventId.isNotEmpty) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.reload();
+          final raw =
+              prefs.getString('walletai_pending_bank_events_v1') ?? '[]';
+          final decoded = jsonDecode(raw);
+          if (decoded is List) {
+            final match = decoded
+                .whereType<Map>()
+                .where((m) => m['id']?.toString() == eventId)
+                .firstOrNull;
+            if (match != null) {
+              final map = Map<String, dynamic>.from(match);
+              final parsed = BankNotificationParser.parse(
+                id: eventId,
+                packageName: map['packageName']?.toString() ?? '',
+                bankLabel: map['bankLabel']?.toString() ?? 'Banco',
+                title: map['title']?.toString() ?? '',
+                text: map['text']?.toString() ?? '',
+                timestamp: DateTime.fromMillisecondsSinceEpoch(
+                  (map['timestampMs'] as num?)?.toInt() ??
+                      DateTime.now().millisecondsSinceEpoch,
+                ),
+              );
+              if (parsed != null) {
+                final kept = decoded
+                    .whereType<Map>()
+                    .where((m) => m['id']?.toString() != eventId)
+                    .toList();
+                await prefs.setString(
+                  'walletai_pending_bank_events_v1',
+                  jsonEncode(kept),
+                );
+                final accounts = await db.accountsDao.getAllAccounts();
+                final lowerBank = parsed.bankLabel.toLowerCase();
+                final matchedAcc = accounts
+                    .where((a) {
+                      final n = a.name.toLowerCase();
+                      return lowerBank.split(' ').any(
+                        (part) => part.length >= 3 && n.contains(part),
+                      );
+                    })
+                    .firstOrNull;
+                router.push(
+                  '/transactions/create',
+                  extra: {
+                    'type': parsed.type,
+                    'amount': parsed.amount,
+                    'currency': parsed.currency,
+                    'description': parsed.description,
+                    'date': parsed.timestamp.millisecondsSinceEpoch,
+                    if (matchedAcc != null) 'accountId': matchedAcc.id,
+                  },
+                );
+                return;
+              }
+            }
+          }
+        } catch (e) {
+          debugPrint('[EcosystemSync] bank-detected deeplink error: $e');
+        }
+      }
+      router.go('/');
+      return;
+    }
 
     if (host == 'quick-expense' ||
         contextParam == 'quick-expense' ||

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../data/datasources/notification_service.dart';
+import '../../providers/bank_detection_provider.dart';
 import '../../providers/database_providers.dart';
 
 class NotificationsSettingsScreen extends ConsumerStatefulWidget {
@@ -49,6 +50,7 @@ class _NotificationsSettingsScreenState
     final exactEnabled = await NotificationService().canScheduleExactAlarms();
     final batteryOk = await NotificationService()
         .isIgnoringBatteryOptimizations();
+    await ref.read(bankDetectionProvider.notifier).refresh();
     if (!mounted) return;
     setState(() {
       _notificationsGranted = notifEnabled;
@@ -199,6 +201,120 @@ class _NotificationsSettingsScreenState
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               children: [
+                // ─── Detector automático bancario (Yape/Plin/Bancos) ─────
+                _SectionHeader(title: 'Detector automático (Yape / Bancos)'),
+                Consumer(
+                  builder: (context, ref, _) {
+                    final bankState = ref.watch(bankDetectionProvider);
+                    final bankNotifier = ref.read(
+                      bankDetectionProvider.notifier,
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      child: Card(
+                        elevation: 0,
+                        color: cs.surfaceContainerHighest.withAlpha(110),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    bankState.isAccessEnabled
+                                        ? Icons.verified_user_rounded
+                                        : Icons.notifications_paused_outlined,
+                                    color: bankState.isAccessEnabled
+                                        ? Colors.green
+                                        : Colors.orange,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      bankState.isAccessEnabled
+                                          ? 'Acceso a notificaciones bancarias activo'
+                                          : 'Activa acceso para detectar Yape, Plin, Interbank y BCP',
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                '100% local y privado: solo escucha apps bancarias (Yape, Interbank, BCP, BBVA, Scotiabank, Agora, Izipay). Ignora chats y códigos OTP. También puedes tocar "Compartir" en cualquier voucher hacia WalletAI.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              if (!bankState.isAccessEnabled) ...[
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    FilledButton.icon(
+                                      onPressed: () => bankNotifier
+                                          .openNotificationAccessSettings(),
+                                      icon: const Icon(
+                                        Icons.security_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Activar permiso'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: () => NotificationService()
+                                          .openAppSettings(),
+                                      icon: const Icon(
+                                        Icons.settings_applications_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Ajustes Android 13+'),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Tip Android 13+: si aparece "Configuración restringida", entra en "Ajustes Android 13+" → menú ⋮ (arriba derecha) → "Permitir configuración restringida" y vuelve a "Activar permiso".',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 11,
+                                    color: Colors.amber.shade700,
+                                  ),
+                                ),
+                              ] else
+                                SwitchListTile.adaptive(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  title: const Text(
+                                    'Detectar movimientos automáticamente',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: const Text(
+                                    'Muestra alerta rápida y bandeja en Inicio para confirmar con 1 toque',
+                                    style: TextStyle(fontSize: 11.5),
+                                  ),
+                                  value: bankState.isListenerEnabled,
+                                  onChanged: (v) =>
+                                      bankNotifier.setListenerEnabled(v),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
                 // ─── Estado en segundo plano ─────────────────────────────
                 _SectionHeader(title: 'Entrega en segundo plano'),
                 Padding(

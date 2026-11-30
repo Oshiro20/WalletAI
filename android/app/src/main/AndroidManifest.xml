@@ -38,14 +38,40 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- Deep link para MyLifeOS -->
+            <!-- Deep link para MyLifeOS y notificaciones bancarias -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="walletai" />
             </intent-filter>
+            <!-- Compartir comprobante de Yape / Plin / Banco (imagen o texto) hacia WalletAI -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
+
+        <!-- Detector local de notificaciones bancarias (Yape, Interbank, BCP, BBVA, Scotiabank) -->
+        <service
+            android:name=".BankNotificationListenerService"
+            android:label="WalletAI – Detector bancario"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".BankNotificationActionReceiver"
+            android:exported="false" />
 
         <!-- ─── Widget Balance ──────────────────────────────────────── -->
         <receiver

@@ -8,9 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../widgets/common/tutorial_tooltip.dart';
+import '../../providers/bank_detection_provider.dart';
 import '../../providers/database_providers.dart';
 import '../../providers/balance_provider.dart';
 import '../../providers/dashboard_provider.dart';
+import '../../widgets/home/detected_bank_transactions_card.dart';
 import '../../widgets/common/loading_widget.dart';
 import '../../widgets/common/error_widget.dart';
 import '../../widgets/common/voice_input_button.dart';
@@ -175,6 +177,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
       body: RefreshIndicator(
         onRefresh: () async {
+          await ref.read(bankDetectionProvider.notifier).refresh();
           ref.invalidate(totalBalanceProvider);
           ref.invalidate(currentMonthBalanceProvider);
           ref.invalidate(currentMonthIncomeProvider);
@@ -189,6 +192,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // ─── Movimientos bancarios detectados (Yape/Plin/Bancos) ───
+              const DetectedBankTransactionsCard(),
+
               // ─── Renderizar widgets en el orden del usuario ────────────
               for (final cfg in visibleWidgets) ...[
                 _buildDashboardWidget(

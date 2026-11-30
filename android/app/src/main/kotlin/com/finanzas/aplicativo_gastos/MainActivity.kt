@@ -2,6 +2,7 @@ package com.finanzas.aplicativo_gastos
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -16,15 +17,19 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
     private var deepLinkChannel: MethodChannel? = null
+    private var bankListenerChannel: MethodChannel? = null
     private var initialLink: String? = null
+    private var pendingSharedPayload: Map<String, String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pruneStaleRecentsTasks()
         initialLink = extractLink(intent)
+        pendingSharedPayload = extractSharedPayload(intent)
     }
 
     override fun onResume() {
@@ -79,6 +84,42 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        bankListenerChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "walletai/bank_listener",
+        )
+        bankListenerChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isNotificationAccessEnabled" -> {
+                    result.success(isNotificationListenerEnabled())
+                }
+                "openNotificationAccessSettings" -> {
+                    try {
+                        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (_: Exception) {
+                        openAppDetails()
+                        result.success(false)
+                    }
+                }
+                "getPendingSharedPayload" -> {
+                    val payload = pendingSharedPayload
+                    pendingSharedPayload = null
+                    result.success(payload)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        BankNotificationListenerService.onLiveBankEvent = {
+            Handler(Looper.getMainLooper()).post {
+                bankListenerChannel?.invokeMethod("onBankEventsUpdated", null)
+            }
+        }
+
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "walletai/background_permissions",
@@ -121,6 +162,27 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    override fun onDestroy() {
+        BankNotificationListenerService.onLiveBankEvent = null
+        super.onDestroy()
+    }
+
+    private fun isNotificationListenerEnabled(): Boolean {
+        return try {
+            val enabledListeners = Settings.Secure.getString(
+                contentResolver,
+                "enabled_notification_listeners",
+            ) ?: return false
+            val target = ComponentName(this, BankNotificationListenerService::class.java)
+            enabledListeners.split(":").any { entry ->
+                val cn = ComponentName.unflattenFromString(entry)
+                cn != null && cn.packageName == target.packageName && cn.className == target.className
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -194,6 +256,10 @@ class MainActivity : FlutterActivity() {
         if (link != null) {
             deepLinkChannel?.invokeMethod("onNewIntentLink", link)
         }
+        val shared = extractSharedPayload(intent)
+        if (shared != null) {
+            bankListenerChannel?.invokeMethod("onSharedPayload", shared)
+        }
     }
 
     private fun extractLink(intent: Intent?): String? {
@@ -201,5 +267,41 @@ class MainActivity : FlutterActivity() {
             return intent.dataString
         }
         return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSharedPayload(intent: Intent?): Map<String, String>? {
+        if (intent?.action != Intent.ACTION_SEND) return null
+        val mime = intent.type ?: return null
+        if (mime.startsWith("image/")) {
+            val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            val copiedPath = uri?.let { copySharedUriToCache(it) } ?: return null
+            return mapOf("type" to "image", "value" to copiedPath)
+        }
+        if (mime == "text/plain") {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+            if (!sharedText.isNullOrBlank()) {
+                return mapOf("type" to "text", "value" to sharedText)
+            }
+        }
+        return null
+    }
+
+    private fun copySharedUriToCache(uri: Uri): String? {
+        return try {
+            val outFile = File(cacheDir, "shared_voucher_${System.currentTimeMillis()}.jpg")
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+            if (outFile.exists() && outFile.length() > 0) outFile.absolutePath else null
+        } catch (_: Exception) {
+            null
+        }
     }
 }

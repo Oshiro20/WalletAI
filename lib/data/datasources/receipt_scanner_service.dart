@@ -95,6 +95,32 @@ class ReceiptScannerService {
     LearningRulesDao? dao,
   }) => _scan(ImageSource.gallery, isMultiple: isMultiple, dao: dao);
 
+  /// Escanea directamente una imagen local (ej. comprobante compartido desde
+  /// Yape, Plin, Interbank, BCP o WhatsApp vía `ACTION_SEND`).
+  Future<ScannedReceipt> scanFromFilePath(
+    String filePath, {
+    bool isMultiple = false,
+    LearningRulesDao? dao,
+  }) async {
+    try {
+      final inputImage = InputImage.fromFilePath(filePath);
+      final RecognizedText recognizedText = await _textRecognizer.processImage(
+        inputImage,
+      );
+
+      if (recognizedText.text.isEmpty) {
+        return ScannedReceipt.error(
+          'No se pudo leer texto en el comprobante compartido.',
+        );
+      }
+
+      return _processTextWithGroq(recognizedText, isMultiple, filePath, dao);
+    } catch (e) {
+      debugPrint('ReceiptScannerService.scanFromFilePath error: $e');
+      return ScannedReceipt.error('Error al procesar el comprobante: $e');
+    }
+  }
+
   Future<ScannedReceipt?> _scan(
     ImageSource source, {
     bool isMultiple = false,

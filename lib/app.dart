@@ -6,6 +6,7 @@ import 'core/router/app_router.dart';
 import 'core/services/ecosystem_sync_service.dart';
 import 'data/datasources/recurrence_service.dart';
 import 'data/datasources/keep_alive_service.dart';
+import 'presentation/providers/bank_detection_provider.dart';
 import 'presentation/providers/database_providers.dart';
 import 'presentation/providers/theme_provider.dart';
 
@@ -26,6 +27,7 @@ class _MyAppState extends ConsumerState<MyApp> {
       ref.read(recurrenceServiceProvider).checkDuePayments();
       final db = ref.read(databaseProvider);
       EcosystemSyncService.initDeepLinkListener(db: db, router: appRouter);
+      ref.read(bankDetectionProvider.notifier).initNativeBridge(appRouter);
       EcosystemSyncService.importAllPendingTransactions(db).then((_) {
         EcosystemSyncService.publishSummary(db);
       });
@@ -33,6 +35,7 @@ class _MyAppState extends ConsumerState<MyApp> {
     _lifecycleListener = AppLifecycleListener(
       onResume: () {
         ref.read(recurrenceServiceProvider).checkDuePayments();
+        ref.read(bankDetectionProvider.notifier).refresh();
         final db = ref.read(databaseProvider);
         EcosystemSyncService.importAllPendingTransactions(db).then((_) {
           EcosystemSyncService.publishSummary(db);
