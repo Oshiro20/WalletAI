@@ -1,16 +1,21 @@
 package com.finanzas.aplicativo_gastos
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     private var deepLinkChannel: MethodChannel? = null
@@ -18,7 +23,31 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pruneStaleRecentsTasks()
         initialLink = extractLink(intent)
+    }
+
+    /// Elimina cualquier tarjeta/tarea huérfana de una versión anterior en el
+    /// selector de aplicaciones (Recientes) para que solo quede la instancia actual.
+    @Suppress("DEPRECATION")
+    private fun pruneStaleRecentsTasks() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
+        try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+            val currentTaskId = taskId
+            for (appTask in am.appTasks) {
+                val info = try {
+                    appTask.taskInfo
+                } catch (_: Exception) {
+                    null
+                }
+                val otherId = info?.id ?: -1
+                if (otherId != -1 && otherId != currentTaskId) {
+                    appTask.finishAndRemoveTask()
+                }
+            }
+        } catch (_: Exception) {
+        }
     }
 
     @SuppressLint("BatteryLife")
@@ -70,8 +99,70 @@ class MainActivity : FlutterActivity() {
                     openAppDetails()
                     result.success(true)
                 }
+                "installApkAndFinishTask" -> {
+                    val filePath = call.argument<String>("filePath")
+                    if (filePath.isNullOrBlank()) {
+                        result.error("INVALID_PATH", "Ruta de APK vacía", null)
+                        return@setMethodCallHandler
+                    }
+                    val launched = launchApkInstaller(filePath)
+                    result.success(launched)
+                }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun launchApkInstaller(filePath: String): Boolean {
+        return try {
+            val apkFile = File(filePath)
+            if (!apkFile.exists()) return false
+
+            val canInstall = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                packageManager.canRequestPackageInstalls()
+            } else {
+                true
+            }
+
+            if (!canInstall && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName"),
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(permIntent)
+                return true
+            }
+
+            val apkUri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                apkFile,
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(installIntent)
+
+            // Remover la tarea de la versión anterior de Recientes una vez que el
+            // instalador de Android toma el foco, evitando tarjetas fantasma.
+            Handler(Looper.getMainLooper()).postDelayed({
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        finishAndRemoveTask()
+                    } else {
+                        finish()
+                    }
+                } catch (_: Exception) {
+                }
+            }, 350)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 

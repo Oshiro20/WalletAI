@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logger/logger.dart';
 import 'package:open_filex/open_filex.dart';
@@ -114,6 +115,8 @@ class UpdateService {
     return false;
   }
 
+  static const _bgChannel = MethodChannel('walletai/background_permissions');
+
   /// Descarga e instala el APK
   Future<void> downloadAndInstall({
     required String url,
@@ -134,7 +137,19 @@ class UpdateService {
         },
       );
 
-      // Abrir el instalador
+      // En Android, lanzar el instalador vía canal nativo para limpiar la tarea
+      // anterior de Recientes (evita tarjeta fantasma tras actualizar).
+      if (Platform.isAndroid) {
+        try {
+          final launched = await _bgChannel.invokeMethod<bool>(
+            'installApkAndFinishTask',
+            {'filePath': savePath},
+          );
+          if (launched == true) return;
+        } catch (_) {}
+      }
+
+      // Fallback estándar con OpenFilex
       await OpenFilex.open(savePath);
     } catch (e) {
       _logger.e('Error durante descarga/instalación: $e');
