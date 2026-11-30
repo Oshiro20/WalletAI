@@ -27,8 +27,14 @@ class MainActivity : FlutterActivity() {
         initialLink = extractLink(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        pruneStaleRecentsTasks()
+    }
+
     /// Elimina cualquier tarjeta/tarea huérfana de una versión anterior en el
-    /// selector de aplicaciones (Recientes) para que solo quede la instancia actual.
+    /// selector de aplicaciones (Recientes) — incluidas tareas muertas (id == -1
+    /// o sin actividades activas) que Android deja colgadas al reemplazar el APK.
     @Suppress("DEPRECATION")
     private fun pruneStaleRecentsTasks() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
@@ -41,8 +47,13 @@ class MainActivity : FlutterActivity() {
                 } catch (_: Exception) {
                     null
                 }
-                val otherId = info?.id ?: -1
-                if (otherId != -1 && otherId != currentTaskId) {
+                val taskIdForEntry = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    info?.taskId ?: -1
+                } else {
+                    info?.id ?: -1
+                }
+                val isCurrentTask = taskIdForEntry != -1 && taskIdForEntry == currentTaskId
+                if (!isCurrentTask) {
                     appTask.finishAndRemoveTask()
                 }
             }
