@@ -1,7 +1,19 @@
-# Environment files - NEVER commit these
+# Environment files & secrets - NEVER commit these
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
+**/*firebase-adminsdk*.json
+**/service-account*.json
+**/client_secret_*.json
+**/google-services.json
+**/key.properties
+*.jks
+*.keystore
+*.p12
+*.pem
 
 # Miscellaneous
 *.class
@@ -125,3 +137,6 @@ app.*.symbols
 builds/
 *.apk
 client_secret_*.json
+android/build/
+**/node_modules/
+docs/migration_data/

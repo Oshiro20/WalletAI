@@ -109,8 +109,10 @@ class _CreditCardInstallmentSelectorState
 
     final manualMonthly = widget.useManualMonthlyPayment
         ? double.tryParse(
-                (widget.manualMonthlyPaymentController?.text ?? '')
-                    .replaceAll(',', '.'),
+                (widget.manualMonthlyPaymentController?.text ?? '').replaceAll(
+                  ',',
+                  '.',
+                ),
               ) ??
               0.0
         : 0.0;
@@ -235,7 +237,11 @@ class _CreditCardInstallmentSelectorState
         children: [
           Row(
             children: [
-              const Icon(Icons.check_circle_outline, color: Colors.green, size: 18),
+              const Icon(
+                Icons.check_circle_outline,
+                color: Colors.green,
+                size: 18,
+              ),
               const SizedBox(width: 8),
               Text(
                 '0.0% de Interés (Período de Gracia)',
@@ -249,7 +255,9 @@ class _CreditCardInstallmentSelectorState
           const SizedBox(height: 8),
           Text(
             'Se facturará en tu próximo estado de cuenta como consumo regular.',
-            style: theme.textTheme.bodySmall?.copyWith(color: Colors.grey.shade700),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: Colors.grey.shade700,
+            ),
           ),
           const SizedBox(height: 8),
           Row(
@@ -518,7 +526,10 @@ class _CreditCardInstallmentSelectorState
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Primera fecha de pago:', style: theme.textTheme.bodySmall),
+                  Text(
+                    'Primera fecha de pago:',
+                    style: theme.textTheme.bodySmall,
+                  ),
                   Text(
                     dateFmt.format(plan.firstDueDate),
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -546,7 +557,10 @@ class _CreditCardInstallmentSelectorState
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Interés total estimado:', style: theme.textTheme.bodySmall),
+                  Text(
+                    'Interés total estimado:',
+                    style: theme.textTheme.bodySmall,
+                  ),
                   Text(
                     plan.hasInterest && plan.totalInterest > 0
                         ? currencyFmt.format(plan.totalInterest)
@@ -581,8 +595,12 @@ class _CreditCardInstallmentSelectorState
                   icon: const Icon(Icons.table_chart_outlined, size: 18),
                   label: const Text('Ver Cronograma de Pagos'),
                   onPressed: widget.amount > 0
-                      ? () =>
-                          _showScheduleModal(context, plan, currencyFmt, dateFmt)
+                      ? () => _showScheduleModal(
+                          context,
+                          plan,
+                          currencyFmt,
+                          dateFmt,
+                        )
                       : null,
                 ),
               ),

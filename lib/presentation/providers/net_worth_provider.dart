@@ -229,7 +229,11 @@ final netWorthHistoryProvider = FutureProvider<List<NetWorthSnapshot>>((
     for (final tx in monthTxs) {
       final srcCurr = accountCurrencies[tx.accountId];
       if (srcCurr != null) {
-        final srcAmt = convertToAccountCurrency(tx.amount, tx.currency, srcCurr);
+        final srcAmt = convertToAccountCurrency(
+          tx.amount,
+          tx.currency,
+          srcCurr,
+        );
         if (tx.type == 'income') {
           runningBalances[tx.accountId] =
               (runningBalances[tx.accountId] ?? 0) - srcAmt;

@@ -41,7 +41,8 @@ class EncryptedBackupService {
         password: password,
       );
 
-      final targetDir = await BackupPackageService.resolveLocalBackupDirectory();
+      final targetDir =
+          await BackupPackageService.resolveLocalBackupDirectory();
       final timestamp = DateTime.now()
           .toIso8601String()
           .replaceAll(':', '-')

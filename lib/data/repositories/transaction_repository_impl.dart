@@ -182,10 +182,7 @@ class TransactionRepositoryImpl implements TransactionRepository {
         } else {
           newBalance -= newAmountInSource;
         }
-        await _db.accountsDao.updateBalance(
-          transaction.accountId,
-          newBalance,
-        );
+        await _db.accountsDao.updateBalance(transaction.accountId, newBalance);
       }
 
       // Apply to new destination if transfer
@@ -224,7 +221,9 @@ class TransactionRepositoryImpl implements TransactionRepository {
       if (transaction == null) return;
 
       // 2. Revert Balance Update en la moneda de cada cuenta
-      final account = await _db.accountsDao.getAccountById(transaction.accountId);
+      final account = await _db.accountsDao.getAccountById(
+        transaction.accountId,
+      );
       if (account != null) {
         final amountInSource = _convertCurrency(
           transaction.amount,
