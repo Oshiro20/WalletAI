@@ -1556,86 +1556,139 @@ app.get('/api/mylifeos/backup/status', requireAuth, async (req, res) => {
     }
 });
 
-app.post('/api/mylifeos/backup/upload', requireAuth, async (req, res) => {
-    try {
-        if (!(await ensureCloudSchema())) {
-            return res.status(503).json({ error: 'CLOUD_DB_NOT_CONFIGURED' });
-        }
-        const {
-            deviceId,
-            deviceName,
-            schemaVersion = 16,
-            includesPhotos = false,
-            checksum,
-            payloadBase64,
-            baseUpdatedAt,
-            force = false,
-        } = req.body || {};
-
-        if (!deviceId || !checksum || !payloadBase64) {
-            return res.status(400).json({ error: 'Faltan datos obligatorios del respaldo de MyLifeOS.' });
-        }
-
-        const pool = getPool();
-        const existingRes = await pool.query(
-            `SELECT device_id, device_name, schema_version, includes_photos, checksum, size_bytes, updated_at
-             FROM mylifeos_backups WHERE user_id = $1`,
-            [req.user.id]
-        );
-
-        if (existingRes.rows.length > 0 && !force) {
-            const current = existingRes.rows[0];
-            const serverIso = new Date(current.updated_at).toISOString();
-            const isDifferentDevice = current.device_id !== deviceId;
-            const clientKnowsVersion =
-                baseUpdatedAt && new Date(baseUpdatedAt).getTime() >= new Date(current.updated_at).getTime();
-
-            if (isDifferentDevice && !clientKnowsVersion) {
-                return res.status(409).json({
-                    error: 'CONFLICT_NEWER_BACKUP',
-                    message: `Otro dispositivo (${current.device_name}) guardó una copia de MyLifeOS más reciente (${serverIso}).`,
-                    latestBackup: formatMyLifeOSBackupMeta(current),
-                });
+app.post(
+    '/api/mylifeos/backup/upload',
+    requireAuth,
+    express.raw({ type: 'application/zip', limit: '50mb' }),
+    async (req, res) => {
+        try {
+            if (!(await ensureCloudSchema())) {
+                return res.status(503).json({ error: 'CLOUD_DB_NOT_CONFIGURED' });
             }
+
+            let deviceId;
+            let deviceName;
+            let schemaVersion = 16;
+            let includesPhotos = false;
+            let checksum;
+            let payloadBase64;
+            let sizeBytes;
+            let baseUpdatedAt;
+            let force = false;
+
+            if (Buffer.isBuffer(req.body)) {
+                const rawZip = req.body;
+                deviceId = String(req.headers['x-device-id'] || '').trim();
+                const rawDeviceName = String(req.headers['x-device-name'] || 'Android');
+                try {
+                    deviceName = decodeURIComponent(rawDeviceName);
+                } catch (_) {
+                    deviceName = rawDeviceName;
+                }
+                schemaVersion = Number(req.headers['x-schema-version']) || 16;
+                includesPhotos = String(req.headers['x-includes-photos'] || '').toLowerCase() === 'true';
+                const computedChecksum = crypto.createHash('sha256').update(rawZip).digest('hex');
+                const headerChecksum = String(req.headers['x-checksum'] || '').trim();
+                if (headerChecksum && headerChecksum !== computedChecksum) {
+                    return res.status(400).json({
+                        error: 'Error de integridad: el SHA-256 del archivo ZIP no coincide.',
+                    });
+                }
+                checksum = headerChecksum || computedChecksum;
+                baseUpdatedAt = req.headers['x-base-updated-at']
+                    ? String(req.headers['x-base-updated-at']).trim()
+                    : null;
+                force = String(req.headers['x-force'] || '').toLowerCase() === 'true';
+                sizeBytes = rawZip.length;
+                if (!deviceId || sizeBytes === 0) {
+                    return res.status(400).json({ error: 'Faltan datos obligatorios del respaldo de MyLifeOS.' });
+                }
+                payloadBase64 = rawZip.toString('base64');
+            } else {
+                const body = req.body || {};
+                deviceId = body.deviceId;
+                deviceName = body.deviceName;
+                schemaVersion = body.schemaVersion ?? 16;
+                includesPhotos = body.includesPhotos ?? false;
+                checksum = body.checksum;
+                payloadBase64 = body.payloadBase64;
+                baseUpdatedAt = body.baseUpdatedAt;
+                force = Boolean(body.force);
+
+                if (!deviceId || !checksum || !payloadBase64) {
+                    return res.status(400).json({ error: 'Faltan datos obligatorios del respaldo de MyLifeOS.' });
+                }
+                sizeBytes = Buffer.byteLength(payloadBase64, 'base64');
+            }
+
+            const pool = getPool();
+            const existingRes = await pool.query(
+                `SELECT device_id, device_name, schema_version, includes_photos, checksum, size_bytes, updated_at
+                 FROM mylifeos_backups WHERE user_id = $1`,
+                [req.user.id]
+            );
+
+            if (existingRes.rows.length > 0 && !force) {
+                const current = existingRes.rows[0];
+                const serverIso = new Date(current.updated_at).toISOString();
+                const isDifferentDevice = current.device_id !== deviceId;
+                const clientKnowsVersion =
+                    baseUpdatedAt && new Date(baseUpdatedAt).getTime() >= new Date(current.updated_at).getTime();
+
+                if (isDifferentDevice && !clientKnowsVersion) {
+                    return res.status(409).json({
+                        error: 'CONFLICT_NEWER_BACKUP',
+                        message: `Otro dispositivo (${current.device_name}) guardó una copia de MyLifeOS más reciente (${serverIso}).`,
+                        latestBackup: formatMyLifeOSBackupMeta(current),
+                    });
+                }
+
+                if (current.checksum && current.checksum === String(checksum)) {
+                    return res.json({
+                        success: true,
+                        unchanged: true,
+                        latestBackup: formatMyLifeOSBackupMeta(current),
+                    });
+                }
+            }
+
+            const upsert = await pool.query(
+                `INSERT INTO mylifeos_backups (
+                    user_id, device_id, device_name, schema_version, includes_photos,
+                    checksum, payload_base64, size_bytes, updated_at
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
+                 ON CONFLICT (user_id) DO UPDATE SET
+                    device_id = EXCLUDED.device_id,
+                    device_name = EXCLUDED.device_name,
+                    schema_version = EXCLUDED.schema_version,
+                    includes_photos = EXCLUDED.includes_photos,
+                    checksum = EXCLUDED.checksum,
+                    payload_base64 = EXCLUDED.payload_base64,
+                    size_bytes = EXCLUDED.size_bytes,
+                    updated_at = NOW()
+                 RETURNING device_id, device_name, schema_version, includes_photos, checksum, size_bytes, updated_at`,
+                [
+                    req.user.id,
+                    String(deviceId),
+                    String(deviceName || 'Android'),
+                    Number(schemaVersion) || 16,
+                    Boolean(includesPhotos),
+                    String(checksum),
+                    String(payloadBase64),
+                    sizeBytes,
+                ]
+            );
+
+            return res.json({
+                success: true,
+                latestBackup: formatMyLifeOSBackupMeta(upsert.rows[0]),
+            });
+        } catch (error) {
+            console.error('[MYLIFEOS-BACKUP] upload error:', error.message);
+            return res.status(500).json({ error: 'No se pudo subir el respaldo de MyLifeOS.' });
         }
-
-        const sizeBytes = Buffer.byteLength(payloadBase64, 'base64');
-        const upsert = await pool.query(
-            `INSERT INTO mylifeos_backups (
-                user_id, device_id, device_name, schema_version, includes_photos,
-                checksum, payload_base64, size_bytes, updated_at
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
-             ON CONFLICT (user_id) DO UPDATE SET
-                device_id = EXCLUDED.device_id,
-                device_name = EXCLUDED.device_name,
-                schema_version = EXCLUDED.schema_version,
-                includes_photos = EXCLUDED.includes_photos,
-                checksum = EXCLUDED.checksum,
-                payload_base64 = EXCLUDED.payload_base64,
-                size_bytes = EXCLUDED.size_bytes,
-                updated_at = NOW()
-             RETURNING device_id, device_name, schema_version, includes_photos, checksum, size_bytes, updated_at`,
-            [
-                req.user.id,
-                String(deviceId),
-                String(deviceName || 'Android'),
-                Number(schemaVersion) || 16,
-                Boolean(includesPhotos),
-                String(checksum),
-                String(payloadBase64),
-                sizeBytes,
-            ]
-        );
-
-        return res.json({
-            success: true,
-            latestBackup: formatMyLifeOSBackupMeta(upsert.rows[0]),
-        });
-    } catch (error) {
-        console.error('[MYLIFEOS-BACKUP] upload error:', error.message);
-        return res.status(500).json({ error: 'No se pudo subir el respaldo de MyLifeOS.' });
     }
-});
+);
 
 app.get('/api/mylifeos/backup/download', requireAuth, async (req, res) => {
     try {
