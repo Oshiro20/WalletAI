@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/financial_context_builder.dart';
 import '../../../data/datasources/assistant_service.dart' hide ChatMessage;
+import '../../../data/datasources/cloud_account_service.dart';
 import '../../../data/datasources/groq_service.dart';
 import '../../../data/datasources/keep_alive_service.dart';
 
@@ -184,6 +185,8 @@ class AssistantScreen extends ConsumerStatefulWidget {
 class _AssistantScreenState extends ConsumerState<AssistantScreen> {
   final _msgController = TextEditingController();
   final _scrollController = ScrollController();
+  WalletAiQuota? _quota;
+  bool _signedIn = true;
 
   // Sugerencias iniciales orientadas a datos reales del usuario
   static const _suggestions = [
@@ -199,6 +202,65 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
   void initState() {
     super.initState();
     keepAliveService.wakeUp();
+    _loadQuota();
+  }
+
+  Future<void> _loadQuota() async {
+    final session = await CloudAccountService.getSessionInfo();
+    final signedIn = session.token != null && session.token!.isNotEmpty;
+    final quota = signedIn ? await CloudAccountService.fetchAiQuota() : null;
+    if (!mounted) return;
+    setState(() {
+      _signedIn = signedIn;
+      _quota = quota;
+    });
+  }
+
+  Widget? _buildQuotaChip(ColorScheme cs) {
+    if (!_signedIn) {
+      return const Padding(
+        padding: EdgeInsets.only(right: 4),
+        child: Center(
+          child: Text(
+            'Inicia sesión para usar IA',
+            style: TextStyle(
+              color: Color(0xFFFFB74D),
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+    final q = _quota;
+    if (q == null) return null;
+    final remaining = q.textRemaining ?? 0;
+    final color = q.unlimited
+        ? const Color(0xFF00C896)
+        : (remaining == 0
+            ? Colors.redAccent
+            : (remaining <= 5 ? const Color(0xFFFFB74D) : const Color(0xFF00C896)));
+    return Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: color.withValues(alpha: 0.4)),
+          ),
+          child: Text(
+            q.unlimited ? '✨ Ilimitada' : '✨ $remaining/${q.textLimit ?? 30} hoy',
+            style: TextStyle(
+              color: color,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -214,6 +276,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     _msgController.clear();
     ref.read(chatNotifierProvider.notifier).sendMessage(msg);
     Future.delayed(const Duration(milliseconds: 300), _scrollToBottom);
+    Future.delayed(const Duration(seconds: 6), _loadQuota);
   }
 
   void _scrollToBottom() {
@@ -251,6 +314,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
           ],
         ),
         actions: [
+          if (_buildQuotaChip(cs) != null) _buildQuotaChip(cs)!,
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Nuevo chat',

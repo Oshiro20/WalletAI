@@ -2,7 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const axios = require('axios');
 const crypto = require('crypto');
 const { Pool } = require('pg');
@@ -101,8 +101,24 @@ const AI_DAILY_USER_TEXT_LIMIT = Number(process.env.AI_DAILY_USER_TEXT_LIMIT || 
 const AI_DAILY_USER_MEDIA_LIMIT = Number(process.env.AI_DAILY_USER_MEDIA_LIMIT || 5);
 const AI_DAILY_GLOBAL_LIMIT = Number(process.env.AI_DAILY_GLOBAL_LIMIT || 600);
 const TIKTOK_DAILY_USER_LIMIT = Number(process.env.TIKTOK_DAILY_USER_LIMIT || 5);
+const UNLIMITED_AI_USERS = new Set(
+    (process.env.UNLIMITED_AI_USERS || '')
+        .split(',')
+        .map((u) => u.trim().toLowerCase())
+        .filter(Boolean)
+);
 const MAX_WALLET_BACKUP_BYTES = 10 * 1024 * 1024; // 10 MB decodificados
 const MAX_MYLIFEOS_BACKUP_BYTES = 15 * 1024 * 1024; // 15 MB decodificados
+
+function isUnlimitedAiUser(username) {
+    return UNLIMITED_AI_USERS.has(String(username || '').trim().toLowerCase());
+}
+
+function getNextUtcMidnightIso() {
+    const now = new Date();
+    const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
+    return next.toISOString();
+}
 
 function getRemoteConfig() {
     return {
@@ -399,7 +415,7 @@ const authUserLimiter = rateLimit({
         )
             .trim()
             .toLowerCase();
-        return raw ? `user:${raw}` : `ip:${req.ip}`;
+        return raw ? `user:${raw}` : `ip:${ipKeyGenerator(req.ip)}`;
     },
     message: { error: 'Demasiados intentos para esta cuenta. Espera un minuto.' },
 });
@@ -409,7 +425,7 @@ const feedbackLimiter = rateLimit({
     max: 5,
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: (req) => (req.user?.id ? `fb:${req.user.id}` : `fb:${req.ip}`),
+    keyGenerator: (req) => (req.user?.id ? `fb:${req.user.id}` : `fb:${ipKeyGenerator(req.ip)}`),
     message: { error: 'Has enviado demasiados reportes recientes. Intenta más tarde.' },
 });
 
@@ -427,11 +443,30 @@ function decodeStrictBase64(input) {
     }
 }
 
-async function consumeAiQuota(userId, isMedia) {
+async function consumeAiQuota(userId, isMedia, username = '') {
     if (!(await ensureCloudSchema())) {
         return { allowed: true };
     }
     const pool = getPool();
+
+    // Usuarios ilimitados (ej. dueño de la beta): se registra uso para métricas pero
+    // NO se les aplica tope ni se descuenta del cupo global de los testers.
+    if (isUnlimitedAiUser(username)) {
+        try {
+            const col = isMedia ? 'media_calls' : 'text_calls';
+            await pool.query(
+                `INSERT INTO ai_usage_daily (user_id, usage_date, ${col})
+                 VALUES ($1, CURRENT_DATE, 1)
+                 ON CONFLICT (user_id, usage_date) DO UPDATE
+                 SET ${col} = ai_usage_daily.${col} + 1`,
+                [userId]
+            );
+        } catch (err) {
+            console.error('[AI-QUOTA] unlimited log error:', err.message);
+        }
+        return { allowed: true, unlimited: true };
+    }
+
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -491,11 +526,23 @@ async function consumeAiQuota(userId, isMedia) {
     }
 }
 
-async function consumeTikTokQuota(userId) {
+async function consumeTikTokQuota(userId, username = '') {
     if (!(await ensureCloudSchema())) {
         return { allowed: true };
     }
     const pool = getPool();
+    if (isUnlimitedAiUser(username)) {
+        try {
+            await pool.query(
+                `INSERT INTO ai_usage_daily (user_id, usage_date, tiktok_calls)
+                 VALUES ($1, CURRENT_DATE, 1)
+                 ON CONFLICT (user_id, usage_date) DO UPDATE
+                 SET tiktok_calls = ai_usage_daily.tiktok_calls + 1`,
+                [userId]
+            );
+        } catch (_) {}
+        return { allowed: true, unlimited: true };
+    }
     const res = await pool.query(
         `INSERT INTO ai_usage_daily (user_id, usage_date, tiktok_calls)
          VALUES ($1, CURRENT_DATE, 1)
@@ -1025,6 +1072,47 @@ app.get('/api/config', (req, res) => {
     return res.json(getRemoteConfig());
 });
 
+app.get('/api/ai/quota', requireAuth, async (req, res) => {
+    try {
+        const unlimited = isUnlimitedAiUser(req.user.username);
+        let textUsed = 0;
+        let mediaUsed = 0;
+        let tiktokUsed = 0;
+
+        if (await ensureCloudSchema()) {
+            const pool = getPool();
+            const r = await pool.query(
+                `SELECT text_calls, media_calls, tiktok_calls
+                 FROM ai_usage_daily
+                 WHERE user_id = $1 AND usage_date = CURRENT_DATE`,
+                [req.user.id]
+            );
+            if (r.rows.length > 0) {
+                textUsed = Number(r.rows[0].text_calls || 0);
+                mediaUsed = Number(r.rows[0].media_calls || 0);
+                tiktokUsed = Number(r.rows[0].tiktok_calls || 0);
+            }
+        }
+
+        return res.json({
+            unlimited,
+            textUsed,
+            textLimit: unlimited ? null : AI_DAILY_USER_TEXT_LIMIT,
+            textRemaining: unlimited ? null : Math.max(0, AI_DAILY_USER_TEXT_LIMIT - textUsed),
+            mediaUsed,
+            mediaLimit: unlimited ? null : AI_DAILY_USER_MEDIA_LIMIT,
+            mediaRemaining: unlimited ? null : Math.max(0, AI_DAILY_USER_MEDIA_LIMIT - mediaUsed),
+            tiktokUsed,
+            tiktokLimit: unlimited ? null : TIKTOK_DAILY_USER_LIMIT,
+            tiktokRemaining: unlimited ? null : Math.max(0, TIKTOK_DAILY_USER_LIMIT - tiktokUsed),
+            resetsAt: getNextUtcMidnightIso(),
+        });
+    } catch (error) {
+        console.error('[AI-QUOTA] get error:', error.message);
+        return res.status(500).json({ error: 'No se pudo consultar tu cuota de IA.' });
+    }
+});
+
 // ─── Endpoints de IA (Protegidos con Auth + Cuotas Atómicas) ──────────────────
 
 app.post('/api/parse-voice', requireAuth, async (req, res) => {
@@ -1043,7 +1131,7 @@ app.post('/api/parse-voice', requireAuth, async (req, res) => {
             return res.status(413).json({ error: 'PAYLOAD_TOO_LARGE', message: 'El texto excede el tamaño máximo permitido.' });
         }
 
-        const quota = await consumeAiQuota(req.user.id, false);
+        const quota = await consumeAiQuota(req.user.id, false, req.user.username);
         if (!quota.allowed) {
             return res.status(429).json({ error: 'AI_QUOTA_EXCEEDED', message: quota.message });
         }
@@ -1083,7 +1171,7 @@ app.post('/api/parse-receipt', requireAuth, async (req, res) => {
             return res.status(413).json({ error: 'PAYLOAD_TOO_LARGE', message: 'El texto OCR excede el tamaño máximo permitido.' });
         }
 
-        const quota = await consumeAiQuota(req.user.id, false);
+        const quota = await consumeAiQuota(req.user.id, false, req.user.username);
         if (!quota.allowed) {
             return res.status(429).json({ error: 'AI_QUOTA_EXCEEDED', message: quota.message });
         }
@@ -1182,7 +1270,7 @@ app.post('/api/ai/generate', requireAuth, async (req, res) => {
             if (normalizedMediaItems.length > 0) hasMedia = true;
         }
 
-        const quota = await consumeAiQuota(req.user.id, hasMedia);
+        const quota = await consumeAiQuota(req.user.id, hasMedia, req.user.username);
         if (!quota.allowed) {
             return res.status(429).json({ error: 'AI_QUOTA_EXCEEDED', message: quota.message });
         }
@@ -1221,7 +1309,7 @@ app.post('/api/cocina/import-url', requireAuth, async (req, res) => {
             return res.status(400).json({ error: 'Ingresa una URL HTTP/HTTPS válida.' });
         }
 
-        const quota = await consumeTikTokQuota(req.user.id);
+        const quota = await consumeTikTokQuota(req.user.id, req.user.username);
         if (!quota.allowed) {
             return res.status(429).json({ error: 'TIKTOK_QUOTA_EXCEEDED', message: quota.message });
         }

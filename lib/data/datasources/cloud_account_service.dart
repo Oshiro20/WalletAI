@@ -9,6 +9,41 @@ import '../../core/config/app_config.dart';
 import '../database/drift_database.dart';
 import 'backup_package_service.dart';
 
+class WalletAiQuota {
+  final bool unlimited;
+  final int textUsed;
+  final int? textLimit;
+  final int? textRemaining;
+  final int mediaUsed;
+  final int? mediaLimit;
+  final int? mediaRemaining;
+  final String? resetsAt;
+
+  const WalletAiQuota({
+    this.unlimited = false,
+    this.textUsed = 0,
+    this.textLimit,
+    this.textRemaining,
+    this.mediaUsed = 0,
+    this.mediaLimit,
+    this.mediaRemaining,
+    this.resetsAt,
+  });
+
+  factory WalletAiQuota.fromJson(Map<String, dynamic> json) {
+    return WalletAiQuota(
+      unlimited: json['unlimited'] == true,
+      textUsed: (json['textUsed'] as num?)?.toInt() ?? 0,
+      textLimit: (json['textLimit'] as num?)?.toInt(),
+      textRemaining: (json['textRemaining'] as num?)?.toInt(),
+      mediaUsed: (json['mediaUsed'] as num?)?.toInt() ?? 0,
+      mediaLimit: (json['mediaLimit'] as num?)?.toInt(),
+      mediaRemaining: (json['mediaRemaining'] as num?)?.toInt(),
+      resetsAt: json['resetsAt'] as String?,
+    );
+  }
+}
+
 class WalletRemoteBetaConfig {
   final bool aiEnabled;
   final bool registrationOpen;
@@ -884,6 +919,27 @@ class CloudAccountService {
       }
     } catch (_) {}
     return const WalletRemoteBetaConfig();
+  }
+
+  /// Consulta el uso y límite diario de IA de la cuenta actual (`GET /api/ai/quota`).
+  static Future<WalletAiQuota?> fetchAiQuota() async {
+    final session = await getSessionInfo();
+    if (session.token == null || session.token!.isEmpty) return null;
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$_baseUrl/ai/quota'),
+            headers: {'Authorization': 'Bearer ${session.token}'},
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        if (decoded is Map<String, dynamic>) {
+          return WalletAiQuota.fromJson(decoded);
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   /// Cierra todas las demás sesiones activas y actualiza el JWT del dispositivo actual.
