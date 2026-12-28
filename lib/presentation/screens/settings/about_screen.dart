@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import '../../../core/services/app_share_service.dart';
 
 class AboutScreen extends StatefulWidget {
   const AboutScreen({super.key});
@@ -212,6 +213,16 @@ class _AboutScreenState extends State<AboutScreen> {
                 // ─── Privacidad ──────────────────────────────────────────────
                 _InfoCard(
                   children: [
+                    ListTile(
+                      leading: const Icon(Icons.share_outlined),
+                      title: const Text('Compartir WalletAI'),
+                      subtitle: const Text(
+                        'Envía el APK por WhatsApp/Bluetooth o comparte el enlace',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => showWalletAiShareSheet(context),
+                    ),
+                    const Divider(height: 1),
                     ListTile(
                       leading: const Icon(Icons.privacy_tip_outlined),
                       title: const Text('Privacidad y Datos'),
@@ -449,4 +460,91 @@ class _AiTechRow extends StatelessWidget {
       subtitle: Text(detail, style: const TextStyle(fontSize: 11)),
     );
   }
+}
+
+void showWalletAiShareSheet(BuildContext context) {
+  final messenger = ScaffoldMessenger.of(context);
+  final cs = Theme.of(context).colorScheme;
+  showModalBottomSheet<void>(
+    context: context,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (sheetCtx) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Compartir WalletAI',
+                style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Elige cómo compartir la app con otra persona.',
+                style: Theme.of(sheetCtx).textTheme.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                leading: CircleAvatar(
+                  backgroundColor: cs.primaryContainer,
+                  child: Icon(Icons.android, color: cs.primary),
+                ),
+                title: const Text('Compartir archivo APK'),
+                subtitle: const Text(
+                  'WhatsApp, Bluetooth, Quick Share o Telegram · sin usar GitHub',
+                ),
+                onTap: () async {
+                  Navigator.pop(sheetCtx);
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('Preparando archivo APK...'),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                  final res = await AppShareService.shareApk();
+                  if (!res.success) {
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text('❌ ${res.message}'),
+                        backgroundColor: Colors.redAccent,
+                      ),
+                    );
+                  }
+                },
+              ),
+              const SizedBox(height: 4),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                leading: CircleAvatar(
+                  backgroundColor: cs.primaryContainer,
+                  child: Icon(Icons.link, color: cs.primary),
+                ),
+                title: const Text('Compartir enlace de descarga'),
+                subtitle: const Text(
+                  'Ligero, ideal para correo o datos móviles',
+                ),
+                onTap: () async {
+                  Navigator.pop(sheetCtx);
+                  await AppShareService.shareDownloadLink();
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }

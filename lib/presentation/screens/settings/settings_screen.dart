@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'dart:io';
 import '../../../data/datasources/excel_service.dart';
 import '../../providers/database_providers.dart';
+import 'about_screen.dart' show showWalletAiShareSheet;
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -206,6 +207,15 @@ class SettingsScreen extends ConsumerWidget {
             subtitle: const Text('Recordatorio diario y alertas'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push('/settings/notifications'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.share_outlined),
+            title: const Text('Compartir WalletAI'),
+            subtitle: const Text(
+              'Envía el instalador APK o el enlace de descarga',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showWalletAiShareSheet(context),
           ),
           ListTile(
             leading: const Icon(Icons.info_outline),

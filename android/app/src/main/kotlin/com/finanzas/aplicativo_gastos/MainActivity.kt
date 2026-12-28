@@ -160,6 +160,39 @@ class MainActivity : FlutterActivity() {
                     val launched = launchApkInstaller(filePath)
                     result.success(launched)
                 }
+                "exportInstalledApk" -> {
+                    val rawName = call.argument<String>("fileName") ?: "WalletAI.apk"
+                    val safeName = File(rawName).name.let {
+                        if (it.endsWith(".apk", ignoreCase = true) && it.isNotBlank() && !it.contains("..")) it
+                        else "WalletAI.apk"
+                    }
+                    Thread {
+                        try {
+                            val srcPath = applicationInfo.publicSourceDir ?: applicationInfo.sourceDir
+                            val srcFile = File(srcPath)
+                            if (!srcFile.exists()) {
+                                Handler(Looper.getMainLooper()).post {
+                                    result.error("APK_NOT_FOUND", "No se encontró el APK instalado", null)
+                                }
+                                return@Thread
+                            }
+                            cacheDir.listFiles()?.forEach { f ->
+                                if (f.isFile && f.name.startsWith("WalletAI") && f.name.endsWith(".apk", ignoreCase = true)) {
+                                    f.delete()
+                                }
+                            }
+                            val destFile = File(cacheDir, safeName)
+                            srcFile.copyTo(destFile, overwrite = true)
+                            Handler(Looper.getMainLooper()).post {
+                                result.success(destFile.absolutePath)
+                            }
+                        } catch (e: Exception) {
+                            Handler(Looper.getMainLooper()).post {
+                                result.error("EXPORT_ERROR", e.message ?: "Error exportando APK", null)
+                            }
+                        }
+                    }.start()
+                }
                 else -> result.notImplemented()
             }
         }
