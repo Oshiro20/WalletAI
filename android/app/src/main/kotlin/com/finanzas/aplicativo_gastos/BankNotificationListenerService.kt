@@ -137,12 +137,16 @@ class BankNotificationListenerService : NotificationListenerService() {
         }
 
         val eventId = UUID.randomUUID().toString()
+        // Sanitizar texto antes de persistir: ocultar números de cuenta/tarjeta/DNI y acotar longitud
+        val safeTitle = sanitizeSensitiveText(title, maxLen = 80)
+        val safeText = sanitizeSensitiveText(text, maxLen = 140)
         val eventObj = JSONObject().apply {
             put("id", eventId)
             put("packageName", pkg)
             put("bankLabel", bankLabel)
-            put("title", title)
-            put("text", text)
+            put("matchedAmount", matchedAmount)
+            put("title", safeTitle)
+            put("text", safeText)
             put("timestampMs", now)
         }
 
@@ -155,9 +159,14 @@ class BankNotificationListenerService : NotificationListenerService() {
             }
             val updated = JSONArray()
             updated.put(eventObj)
-            val maxKeep = 29
-            for (i in 0 until minOf(arr.length(), maxKeep)) {
-                updated.put(arr.get(i))
+            val maxKeep = 9
+            val cutoffMs = now - 24L * 60L * 60L * 1000L
+            for (i in 0 until arr.length()) {
+                if (updated.length() > maxKeep) break
+                val prev = arr.optJSONObject(i) ?: continue
+                if (prev.optLong("timestampMs", 0L) >= cutoffMs) {
+                    updated.put(prev)
+                }
             }
             prefs.edit().putString(KEY_PENDING_EVENTS, updated.toString()).apply()
         } catch (_: Exception) {
@@ -167,9 +176,17 @@ class BankNotificationListenerService : NotificationListenerService() {
             eventId = eventId,
             bankLabel = bankLabel,
             amountText = matchedAmount,
-            summary = if (text.isNotBlank()) text else title,
+            summary = if (safeText.isNotBlank()) safeText else safeTitle,
         )
         onLiveBankEvent?.invoke()
+    }
+
+    private fun sanitizeSensitiveText(raw: String, maxLen: Int): String {
+        if (raw.isBlank()) return ""
+        // Ocultar secuencias de 6+ dígitos (cuentas, tarjetas, DNI, códigos de operación)
+        var cleaned = raw.replace(Regex("""\b\d{6,}\b"""), "***")
+        cleaned = cleaned.replace(Regex("""\s+"""), " ").trim()
+        return if (cleaned.length > maxLen) cleaned.substring(0, maxLen) else cleaned
     }
 
     private fun showDetectedTransactionNotification(

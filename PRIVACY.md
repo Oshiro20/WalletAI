@@ -1,0 +1,15 @@
+# Política de Privacidad — WalletAI (Beta Cerrada)
+
+Última actualización: 2026
+
+## 1. Datos en tu dispositivo
+Tus cuentas, transacciones, presupuestos, metas y categorías se almacenan localmente en tu dispositivo. *Nota de beta:* la base de datos local SQLite aún no utiliza cifrado SQLCipher (planificado para una fase posterior); el token de sesión se almacena en almacenamiento seguro del sistema y Android Auto Backup está deshabilitado (`allowBackup="false"`).
+
+## 2. Qué datos salen de tu dispositivo (solo en funciones conectadas)
+- **Cuenta del Ecosistema y Respaldo en la Nube (opcional):** usuario, metadatos de cuenta y archivo de respaldo (≤ 10 MB). Durante la beta cerrada, el respaldo en la nube **no está cifrado de extremo a extremo**.
+- **Asistente IA, voz y OCR de recibos (opcional, requiere sesión):** el texto de tu consulta o texto OCR extraído del recibo se envía a través de nuestro proxy autenticado en Render hacia proveedores de IA externos.
+- **Notificaciones bancarias (opcional):** requiere permiso explícito de acceso a notificaciones en Android; se procesan localmente para detectar montos/comercios sin guardar el texto completo de la notificación en preferencias planas.
+- **Integración con MyLifeOS, tasas de cambio, FCM y OTA:** resumen mensual hacia MyLifeOS (si tienes cuenta vinculada), tasas de cambio públicas, Firebase Cloud Messaging y GitHub Releases.
+
+## 3. Tus derechos y eliminación de datos (Ley 29733 — Perú)
+Puedes eliminar permanentemente tu cuenta y todos tus respaldos en la nube desde la gestión de cuenta en Ajustes (o vía `DELETE /api/auth/account`).

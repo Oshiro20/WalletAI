@@ -1,7 +1,7 @@
 name: wallet_ai
 description: WalletAI - Tu asistente financiero inteligente con IA
 publish_to: 'none'
-version: 1.8.3+37
+version: 1.8.4+38
 
 environment:
   sdk: '>=3.10.0 <4.0.0'
@@ -70,8 +70,9 @@ dependencies:
   # Home Screen Widgets
   home_widget: ^0.7.0
   
-  # Persistencia de Preferencias
+  # Persistencia de Preferencias y Almacenamiento Seguro
   shared_preferences: ^2.5.4
+  flutter_secure_storage: ^10.0.0
   
   # Otros
   share_plus: ^10.1.2

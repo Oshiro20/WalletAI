@@ -2,11 +2,42 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/config/app_config.dart';
 import '../database/drift_database.dart';
 import 'backup_package_service.dart';
+
+class WalletRemoteBetaConfig {
+  final bool aiEnabled;
+  final bool registrationOpen;
+  final bool inviteOnly;
+  final String minWalletAIVersion;
+  final String? notice;
+
+  const WalletRemoteBetaConfig({
+    this.aiEnabled = true,
+    this.registrationOpen = true,
+    this.inviteOnly = false,
+    this.minWalletAIVersion = '1.8.3',
+    this.notice,
+  });
+
+  factory WalletRemoteBetaConfig.fromJson(Map<String, dynamic>? json) {
+    if (json == null) return const WalletRemoteBetaConfig();
+    return WalletRemoteBetaConfig(
+      aiEnabled: json['aiEnabled'] != false,
+      registrationOpen: json['registrationOpen'] != false,
+      inviteOnly: json['inviteOnly'] == true,
+      minWalletAIVersion:
+          (json['minWalletAIVersion'] ?? '1.8.3').toString().trim(),
+      notice: json['notice']?.toString().trim().isNotEmpty == true
+          ? json['notice'].toString().trim()
+          : null,
+    );
+  }
+}
 
 class CloudBackupMetadata {
   final bool exists;
@@ -79,8 +110,38 @@ class CloudAccountService {
   static const _hasRecoveryKeyPref = 'cloud_auth_has_recovery_key';
   static const _serverUpdatedAtKey = 'cloud_auth_server_updated_at';
   static const _lastSyncedIsoKey = 'cloud_auth_last_synced_iso';
+  static const _remoteConfigCacheKey = 'cloud_remote_config_json';
+  static const _remoteConfigFetchedAtKey = 'cloud_remote_config_fetched_at';
+  static const _maxWalletBackupBytes = 10 * 1024 * 1024; // 10 MB decodificados
+  static const _secureStorage = FlutterSecureStorage();
 
   static String get _baseUrl => AppConfig.apiBaseUrl;
+
+  static Future<void> _saveToken(String token) async {
+    try {
+      await _secureStorage.write(key: _tokenKey, value: token);
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_tokenKey);
+    } catch (_) {}
+  }
+
+  static Future<String?> _readToken(SharedPreferences prefs) async {
+    try {
+      final secureToken = await _secureStorage.read(key: _tokenKey);
+      if (secureToken != null && secureToken.isNotEmpty) {
+        return secureToken;
+      }
+    } catch (_) {}
+    // Migración transparente desde SharedPreferences a FlutterSecureStorage
+    final legacyToken = prefs.getString(_tokenKey);
+    if (legacyToken != null && legacyToken.isNotEmpty) {
+      await _saveToken(legacyToken);
+      return legacyToken;
+    }
+    return null;
+  }
 
   static Future<void> _saveUserProfile(
     SharedPreferences prefs,
@@ -121,8 +182,9 @@ class CloudAccountService {
   >
   getSessionInfo() async {
     final prefs = await SharedPreferences.getInstance();
+    final token = await _readToken(prefs);
     return (
-      token: prefs.getString(_tokenKey),
+      token: token,
       username: prefs.getString(_usernameKey),
       displayName: prefs.getString(_displayNameKey),
       email: prefs.getString(_emailKey),
@@ -133,6 +195,9 @@ class CloudAccountService {
   }
 
   static Future<void> signOut() async {
+    try {
+      await _secureStorage.delete(key: _tokenKey);
+    } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
     await prefs.remove(_usernameKey);
@@ -159,6 +224,7 @@ class CloudAccountService {
     required String password,
     String? displayName,
     String? email,
+    String? inviteCode,
   }) async {
     try {
       final identity = await BackupPackageService.getOrCreateDeviceIdentity();
@@ -176,6 +242,10 @@ class CloudAccountService {
                 'displayName': displayName.trim(),
               if (isRegister && email != null && email.trim().isNotEmpty)
                 'email': email.trim(),
+              if (isRegister &&
+                  inviteCode != null &&
+                  inviteCode.trim().isNotEmpty)
+                'inviteCode': inviteCode.trim().toUpperCase(),
               'deviceId': identity.deviceId,
               'deviceName': identity.deviceName,
             }),
@@ -200,7 +270,7 @@ class CloudAccountService {
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_tokenKey, body['token'] as String);
+        await _saveToken(body['token'] as String);
         final userMap = body['user'] as Map<String, dynamic>?;
         await _saveUserProfile(prefs, userMap);
         final latest = CloudBackupMetadata.fromJson(
@@ -314,7 +384,7 @@ class CloudAccountService {
         final prefs = await SharedPreferences.getInstance();
         final newToken = body['token'] as String?;
         if (newToken != null && newToken.isNotEmpty) {
-          await prefs.setString(_tokenKey, newToken);
+          await _saveToken(newToken);
         }
         await _saveUserProfile(prefs, body['user'] as Map<String, dynamic>?);
         return (
@@ -596,6 +666,13 @@ class CloudAccountService {
       final package = await BackupPackageService.buildPackage(
         activeDb: activeDb,
       );
+      if (package.bytes.length > _maxWalletBackupBytes) {
+        return const CloudOperationResult(
+          success: false,
+          message:
+              'El respaldo supera el límite máximo de 10 MB para la nube. Usa exportación local.',
+        );
+      }
       final response = await http
           .post(
             Uri.parse('$_baseUrl/backup/upload'),
@@ -761,6 +838,176 @@ class CloudAccountService {
         success: false,
         message: 'Error descargando respaldo: $e',
       );
+    }
+  }
+
+  /// Consulta `GET /api/config` con caché TTL de 10 minutos y defaults seguros offline.
+  static Future<WalletRemoteBetaConfig> fetchRemoteConfig({
+    bool forceRefresh = false,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cachedJson = prefs.getString(_remoteConfigCacheKey);
+      final fetchedIso = prefs.getString(_remoteConfigFetchedAtKey);
+      if (!forceRefresh && cachedJson != null && fetchedIso != null) {
+        final fetchedAt = DateTime.tryParse(fetchedIso);
+        if (fetchedAt != null &&
+            DateTime.now().difference(fetchedAt) <
+                const Duration(minutes: 10)) {
+          final decoded = jsonDecode(cachedJson);
+          if (decoded is Map<String, dynamic>) {
+            return WalletRemoteBetaConfig.fromJson(decoded);
+          }
+        }
+      }
+
+      final response = await http
+          .get(Uri.parse('$_baseUrl/config'))
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        if (decoded is Map<String, dynamic>) {
+          await prefs.setString(_remoteConfigCacheKey, jsonEncode(decoded));
+          await prefs.setString(
+            _remoteConfigFetchedAtKey,
+            DateTime.now().toIso8601String(),
+          );
+          return WalletRemoteBetaConfig.fromJson(decoded);
+        }
+      }
+
+      if (cachedJson != null) {
+        final decoded = jsonDecode(cachedJson);
+        if (decoded is Map<String, dynamic>) {
+          return WalletRemoteBetaConfig.fromJson(decoded);
+        }
+      }
+    } catch (_) {}
+    return const WalletRemoteBetaConfig();
+  }
+
+  /// Cierra todas las demás sesiones activas y actualiza el JWT del dispositivo actual.
+  static Future<({bool success, String message})> logoutAllSessions() async {
+    final session = await getSessionInfo();
+    if (session.token == null || session.token!.isEmpty) {
+      return (success: false, message: 'Inicia sesión primero.');
+    }
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_baseUrl/auth/logout-all'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.token}',
+            },
+          )
+          .timeout(const Duration(seconds: 30));
+      final body = jsonDecode(utf8.decode(response.bodyBytes))
+          as Map<String, dynamic>;
+      if (response.statusCode == 401) {
+        await signOut();
+        return (success: false, message: 'Tu sesión expiró.');
+      }
+      if (response.statusCode == 200) {
+        final newToken = body['token'] as String?;
+        if (newToken != null && newToken.isNotEmpty) {
+          await _saveToken(newToken);
+        }
+        return (
+          success: true,
+          message: (body['message'] ?? 'Demás sesiones cerradas.').toString(),
+        );
+      }
+      return (
+        success: false,
+        message: (body['error'] ?? 'HTTP ${response.statusCode}').toString(),
+      );
+    } catch (e) {
+      return (success: false, message: 'Error cerrando sesiones: $e');
+    }
+  }
+
+  /// Elimina permanentemente la cuenta y todos los respaldos en la nube (`DELETE /api/auth/account`).
+  static Future<({bool success, String message})> deleteAccount({
+    required String currentPassword,
+  }) async {
+    final session = await getSessionInfo();
+    if (session.token == null || session.token!.isEmpty) {
+      return (success: false, message: 'Inicia sesión primero.');
+    }
+    try {
+      final response = await http
+          .delete(
+            Uri.parse('$_baseUrl/auth/account'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.token}',
+            },
+            body: jsonEncode({'currentPassword': currentPassword}),
+          )
+          .timeout(const Duration(seconds: 30));
+      final body = jsonDecode(utf8.decode(response.bodyBytes))
+          as Map<String, dynamic>;
+      if (response.statusCode == 200) {
+        await signOut();
+        return (
+          success: true,
+          message: (body['message'] ?? 'Cuenta eliminada permanentemente.')
+              .toString(),
+        );
+      }
+      return (
+        success: false,
+        message: (body['error'] ?? 'HTTP ${response.statusCode}').toString(),
+      );
+    } catch (e) {
+      return (success: false, message: 'Error eliminando cuenta: $e');
+    }
+  }
+
+  /// Envía feedback de beta (`POST /api/feedback`) sin datos sensibles.
+  static Future<({bool success, String message})> sendBetaFeedback({
+    required String message,
+    required String appVersion,
+    String? deviceModel,
+  }) async {
+    final session = await getSessionInfo();
+    if (session.token == null || session.token!.isEmpty) {
+      return (
+        success: false,
+        message: 'Inicia sesión en la nube para enviar feedback.',
+      );
+    }
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_baseUrl/feedback'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.token}',
+            },
+            body: jsonEncode({
+              'app': 'walletai',
+              'appVersion': appVersion,
+              if (deviceModel != null) 'deviceModel': deviceModel,
+              'message': message.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      final body = jsonDecode(utf8.decode(response.bodyBytes))
+          as Map<String, dynamic>;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return (
+          success: true,
+          message: (body['message'] ?? 'Gracias por tu reporte.').toString(),
+        );
+      }
+      return (
+        success: false,
+        message: (body['error'] ?? 'HTTP ${response.statusCode}').toString(),
+      );
+    } catch (e) {
+      return (success: false, message: 'Error enviando feedback: $e');
     }
   }
 }

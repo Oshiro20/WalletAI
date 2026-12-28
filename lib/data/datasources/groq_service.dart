@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import '../../core/config/app_config.dart';
+import 'cloud_account_service.dart';
 
 /// Resultado estructurado de la autocategorización IA (categoría + subcategoría
 /// existente o sugerencia de crear una nueva).
@@ -93,10 +94,34 @@ Reglas estrictas:
     _history.add({'role': 'user', 'content': cleanQuestion});
 
     try {
+      final session = await CloudAccountService.getSessionInfo();
+      final token = session.token;
+      if (token == null || token.isEmpty) {
+        _history.removeLast();
+        if (offlineFallback != null) {
+          final localReply = await offlineFallback(cleanQuestion);
+          return '$localReply\n\n_🔑 Inicia sesión en tu Cuenta del Ecosistema (Ajustes → Nube) para activar respuestas con IA._';
+        }
+        return '🔑 Inicia sesión en tu Cuenta del Ecosistema (Ajustes → Nube) para usar el asistente IA.';
+      }
+
+      final remoteCfg = await CloudAccountService.fetchRemoteConfig();
+      if (!remoteCfg.aiEnabled) {
+        _history.removeLast();
+        if (offlineFallback != null) {
+          final localReply = await offlineFallback(cleanQuestion);
+          return '$localReply\n\n_ℹ️ La IA está en mantenimiento temporal._';
+        }
+        return 'ℹ️ La IA está temporalmente desactivada por mantenimiento.';
+      }
+
       final response = await http
           .post(
             Uri.parse('$_baseUrl/parse-voice'),
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
             body: jsonEncode({
               'systemPrompt': sysBuffer.toString(),
               'userMessage': cleanQuestion,
@@ -120,6 +145,10 @@ Reglas estrictas:
         return assistantMessage;
       } else {
         _history.removeLast(); // Revertir mensaje fallido
+        if (response.statusCode == 401) {
+          await CloudAccountService.signOut();
+          return '🔑 Tu sesión expiró. Vuelve a iniciar sesión en Ajustes → Nube para usar la IA.';
+        }
 
         if (offlineFallback != null) {
           final localReply = await offlineFallback(cleanQuestion);
@@ -129,7 +158,10 @@ Reglas estrictas:
         String errorMsg = 'Error desconocido';
         try {
           final errorData = jsonDecode(response.body);
-          if (errorData['error'] != null) {
+          if (errorData['message'] is String &&
+              (errorData['message'] as String).isNotEmpty) {
+            errorMsg = errorData['message'] as String;
+          } else if (errorData['error'] != null) {
             if (errorData['error'] is String) {
               errorMsg = errorData['error'];
             } else if (errorData['error'] is Map) {
@@ -140,10 +172,8 @@ Reglas estrictas:
           errorMsg = 'HTTP ${response.statusCode}';
         }
 
-        if (response.statusCode == 401) {
-          return '🔑 Las credenciales de IA en el servidor no son válidas o están ausentes.';
-        } else if (response.statusCode == 429) {
-          return '⏳ Límite de consultas alcanzado. Espera un momento e intenta de nuevo.';
+        if (response.statusCode == 429) {
+          return '⏳ $errorMsg';
         }
 
         return '❌ Error del servidor IA (${response.statusCode}): $errorMsg';
@@ -609,10 +639,19 @@ Texto OCR a analizar:
     final activePrompt = isMultiple ? promptMultiple : promptSimple;
 
     try {
+      final session = await CloudAccountService.getSessionInfo();
+      final token = session.token;
+      if (token == null || token.isEmpty) return null;
+      final remoteCfg = await CloudAccountService.fetchRemoteConfig();
+      if (!remoteCfg.aiEnabled) return null;
+
       final response = await http
           .post(
             Uri.parse('$_baseUrl/parse-receipt'),
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
             body: jsonEncode({
               'systemPrompt': activePrompt,
               'base64Image': rawText,
@@ -620,6 +659,10 @@ Texto OCR a analizar:
           )
           .timeout(const Duration(seconds: 40));
 
+      if (response.statusCode == 401) {
+        await CloudAccountService.signOut();
+        return null;
+      }
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         final content = data['choices'][0]['message']['content'] as String;
@@ -761,10 +804,19 @@ Devuelve ÚNICAMENTE este objeto JSON con las mismas claves:
 ''';
 
     try {
+      final session = await CloudAccountService.getSessionInfo();
+      final token = session.token;
+      if (token == null || token.isEmpty) return null;
+      final remoteCfg = await CloudAccountService.fetchRemoteConfig();
+      if (!remoteCfg.aiEnabled) return null;
+
       final response = await http
           .post(
             Uri.parse('$_baseUrl/parse-voice'),
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
             body: jsonEncode({
               'systemPrompt': prompt,
               'userMessage': rawVoice,
@@ -773,6 +825,10 @@ Devuelve ÚNICAMENTE este objeto JSON con las mismas claves:
           )
           .timeout(timeout);
 
+      if (response.statusCode == 401) {
+        await CloudAccountService.signOut();
+        return null;
+      }
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         final content = data['choices'][0]['message']['content'] as String;
@@ -841,10 +897,19 @@ REGLAS ESTRICTAS:
 ''';
 
     try {
+      final session = await CloudAccountService.getSessionInfo();
+      final token = session.token;
+      if (token == null || token.isEmpty) return null;
+      final remoteCfg = await CloudAccountService.fetchRemoteConfig();
+      if (!remoteCfg.aiEnabled) return null;
+
       final response = await http
           .post(
             Uri.parse('$_baseUrl/parse-voice'),
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
             body: jsonEncode({
               'systemPrompt': prompt,
               'userMessage': userInput,
@@ -853,6 +918,10 @@ REGLAS ESTRICTAS:
           )
           .timeout(const Duration(seconds: 7));
 
+      if (response.statusCode == 401) {
+        await CloudAccountService.signOut();
+        return null;
+      }
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         final content = data['choices'][0]['message']['content'] as String;
@@ -923,10 +992,19 @@ Analiza el mensaje pegado y devuelve ÚNICAMENTE este JSON EXACTO (sin markdown)
 ''';
 
     try {
+      final session = await CloudAccountService.getSessionInfo();
+      final token = session.token;
+      if (token == null || token.isEmpty) return null;
+      final remoteCfg = await CloudAccountService.fetchRemoteConfig();
+      if (!remoteCfg.aiEnabled) return null;
+
       final response = await http
           .post(
             Uri.parse('$_baseUrl/parse-voice'),
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
             body: jsonEncode({
               'systemPrompt': prompt,
               'userMessage': pastedText.trim(),
@@ -935,6 +1013,10 @@ Analiza el mensaje pegado y devuelve ÚNICAMENTE este JSON EXACTO (sin markdown)
           )
           .timeout(const Duration(seconds: 10));
 
+      if (response.statusCode == 401) {
+        await CloudAccountService.signOut();
+        return null;
+      }
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         final content = data['choices'][0]['message']['content'] as String;

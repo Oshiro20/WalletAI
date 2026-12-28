@@ -1,16 +1,54 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const axios = require('axios');
 const crypto = require('crypto');
 const { Pool } = require('pg');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const IS_PRODUCTION = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
 
-app.use(cors());
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+// Proxy hops detrás de Cloudflare -> Render (ajustable vía TRUST_PROXY_HOPS)
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 2));
+app.use(helmet());
+
+// CORS con allowlist configurable (permite clientes móviles nativos sin header Origin)
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+app.use(
+    cors({
+        origin(origin, callback) {
+            if (!origin) return callback(null, true);
+            if (ALLOWED_ORIGINS.length === 0) {
+                return callback(null, !IS_PRODUCTION);
+            }
+            if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+            return callback(new Error('CORS_NOT_ALLOWED'));
+        },
+    })
+);
+
+// Orden seguro de middlewares: omitir rutas de backup del parser JSON global de 4 MB
+// para que sus parsers específicos (16 MB JSON / 20 MB ZIP raw) puedan ejecutarse.
+const BACKUP_UPLOAD_PATHS = new Set(['/api/backup/upload', '/api/mylifeos/backup/upload']);
+const globalJsonParser = express.json({ limit: '4mb' });
+const globalUrlEncodedParser = express.urlencoded({ limit: '4mb', extended: true });
+const backupJsonParser = express.json({ limit: '16mb' });
+
+app.use((req, res, next) => {
+    if (BACKUP_UPLOAD_PATHS.has(req.path)) return next();
+    return globalJsonParser(req, res, next);
+});
+app.use((req, res, next) => {
+    if (BACKUP_UPLOAD_PATHS.has(req.path)) return next();
+    return globalUrlEncodedParser(req, res, next);
+});
 
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3-flash-preview').trim();
@@ -41,12 +79,43 @@ const OPENROUTER_MODELS = (
 
 const NVIDIA_API_KEY = (process.env.NVIDIA_API_KEY || '').trim();
 const NVIDIA_MODEL = (process.env.NVIDIA_MODEL || 'meta/llama-3.3-70b-instruct').trim();
+const TIKTOK_API_KEY = (process.env.TIKTOK_API_KEY || '').trim();
+const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || '').trim();
 
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
-const TOKEN_SECRET = (
-    process.env.TOKEN_SECRET ||
-    crypto.createHash('sha256').update(`walletai:${GEMINI_API_KEY}:cloud`).digest('hex')
-).trim();
+const TOKEN_SECRET = (process.env.TOKEN_SECRET || '').trim();
+if (!TOKEN_SECRET) {
+    if (IS_PRODUCTION) {
+        console.error('FATAL: TOKEN_SECRET es obligatorio en producción.');
+        process.exit(1);
+    } else {
+        console.warn('⚠️ [DEV] TOKEN_SECRET no configurado; usando secreto efímero solo para desarrollo local.');
+    }
+}
+const EFFECTIVE_TOKEN_SECRET = TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
+
+// Configuración operativa y cuotas de Beta Cerrada
+const INVITE_ONLY = String(process.env.INVITE_ONLY || 'false').toLowerCase() === 'true';
+const MAX_BETA_USERS = Number(process.env.MAX_BETA_USERS || 25);
+const AI_DAILY_USER_TEXT_LIMIT = Number(process.env.AI_DAILY_USER_TEXT_LIMIT || 30);
+const AI_DAILY_USER_MEDIA_LIMIT = Number(process.env.AI_DAILY_USER_MEDIA_LIMIT || 5);
+const AI_DAILY_GLOBAL_LIMIT = Number(process.env.AI_DAILY_GLOBAL_LIMIT || 600);
+const TIKTOK_DAILY_USER_LIMIT = Number(process.env.TIKTOK_DAILY_USER_LIMIT || 5);
+const MAX_WALLET_BACKUP_BYTES = 10 * 1024 * 1024; // 10 MB decodificados
+const MAX_MYLIFEOS_BACKUP_BYTES = 15 * 1024 * 1024; // 15 MB decodificados
+
+function getRemoteConfig() {
+    return {
+        aiEnabled: String(process.env.AI_ENABLED || 'true').toLowerCase() !== 'false',
+        tiktokImportEnabled: String(process.env.TIKTOK_IMPORT_ENABLED || 'true').toLowerCase() !== 'false',
+        cloudPhotosEnabled: String(process.env.CLOUD_PHOTOS_ENABLED || 'false').toLowerCase() === 'true',
+        registrationOpen: String(process.env.REGISTRATION_OPEN || 'true').toLowerCase() !== 'false',
+        inviteOnly: INVITE_ONLY,
+        minMyLifeOSVersion: (process.env.MIN_MYLIFEOS_VERSION || '3.14.2').trim(),
+        minWalletAIVersion: (process.env.MIN_WALLETAI_VERSION || '1.8.3').trim(),
+        notice: (process.env.BETA_NOTICE || '').trim() || null,
+    };
+}
 
 // ─── PostgreSQL (Opcional para Cuenta en Nube y Respaldo) ─────────────────────
 
@@ -87,6 +156,7 @@ async function ensureCloudSchema() {
     await pool.query(`ALTER TABLE wallet_users ADD COLUMN IF NOT EXISTS display_name TEXT;`);
     await pool.query(`ALTER TABLE wallet_users ADD COLUMN IF NOT EXISTS email TEXT;`);
     await pool.query(`ALTER TABLE wallet_users ADD COLUMN IF NOT EXISTS recovery_key_hash TEXT;`);
+    await pool.query(`ALTER TABLE wallet_users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;`);
     await pool.query(`ALTER TABLE wallet_users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();`);
     await pool.query(`
         CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_users_email_lower
@@ -144,6 +214,49 @@ async function ensureCloudSchema() {
         );
     `);
 
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS invite_codes (
+            code TEXT PRIMARY KEY,
+            max_uses INTEGER NOT NULL DEFAULT 1,
+            used_count INTEGER NOT NULL DEFAULT 0,
+            expires_at TIMESTAMPTZ,
+            revoked_at TIMESTAMPTZ,
+            note TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+    `);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS ai_usage_daily (
+            user_id INTEGER NOT NULL REFERENCES wallet_users(id) ON DELETE CASCADE,
+            usage_date DATE NOT NULL DEFAULT CURRENT_DATE,
+            text_calls INTEGER NOT NULL DEFAULT 0,
+            media_calls INTEGER NOT NULL DEFAULT 0,
+            tiktok_calls INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, usage_date)
+        );
+    `);
+    await pool.query(`ALTER TABLE ai_usage_daily ADD COLUMN IF NOT EXISTS tiktok_calls INTEGER NOT NULL DEFAULT 0;`);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS ai_usage_global_daily (
+            usage_date DATE PRIMARY KEY DEFAULT CURRENT_DATE,
+            total_calls INTEGER NOT NULL DEFAULT 0
+        );
+    `);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS beta_feedback (
+            id SERIAL PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES wallet_users(id) ON DELETE CASCADE,
+            app TEXT NOT NULL,
+            app_version TEXT,
+            device_model TEXT,
+            message TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+    `);
+
     schemaReady = true;
     return true;
 }
@@ -175,12 +288,13 @@ function base64UrlDecode(str) {
     return Buffer.from(padded, 'base64').toString('utf8');
 }
 
-function signToken(payload, expiresInDays = 365) {
+function signToken(payload, expiresInDays = 30) {
     const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
     const exp = Math.floor(Date.now() / 1000) + expiresInDays * 86400;
-    const body = base64UrlEncode(JSON.stringify({ ...payload, exp }));
+    const tokenVersion = Number(payload.tokenVersion || 1);
+    const body = base64UrlEncode(JSON.stringify({ ...payload, tokenVersion, exp }));
     const signature = crypto
-        .createHmac('sha256', TOKEN_SECRET)
+        .createHmac('sha256', EFFECTIVE_TOKEN_SECRET)
         .update(`${header}.${body}`)
         .digest('base64')
         .replace(/=/g, '')
@@ -190,35 +304,214 @@ function signToken(payload, expiresInDays = 365) {
 }
 
 function verifyToken(token) {
-    const parts = String(token || '').split('.');
-    if (parts.length !== 3) return null;
-    const [header, body, sig] = parts;
-    const expected = crypto
-        .createHmac('sha256', TOKEN_SECRET)
-        .update(`${header}.${body}`)
-        .digest('base64')
-        .replace(/=/g, '')
-        .replace(/\+/g, '-')
-        .replace(/\//g, '_');
-    if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+    try {
+        const parts = String(token || '').split('.');
+        if (parts.length !== 3) return null;
+        const [header, body, sig] = parts;
+        const expected = crypto
+            .createHmac('sha256', EFFECTIVE_TOKEN_SECRET)
+            .update(`${header}.${body}`)
+            .digest('base64')
+            .replace(/=/g, '')
+            .replace(/\+/g, '-')
+            .replace(/\//g, '_');
+        if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+            return null;
+        }
+        const decoded = JSON.parse(base64UrlDecode(body));
+        if (!decoded.exp || decoded.exp < Math.floor(Date.now() / 1000)) {
+            return null;
+        }
+        if (decoded.tokenVersion === undefined || decoded.tokenVersion === null) {
+            return null;
+        }
+        return decoded;
+    } catch (_) {
         return null;
     }
-    const decoded = JSON.parse(base64UrlDecode(body));
-    if (!decoded.exp || decoded.exp < Math.floor(Date.now() / 1000)) {
-        return null;
-    }
-    return decoded;
 }
 
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const user = verifyToken(token);
-    if (!user) {
+    if (!user || !user.id) {
         return res.status(401).json({ error: 'Sesión inválida o expirada. Inicia sesión nuevamente.' });
     }
-    req.user = user;
+    try {
+        if (await ensureCloudSchema()) {
+            const pool = getPool();
+            const r = await pool.query(
+                'SELECT id, username, token_version FROM wallet_users WHERE id = $1',
+                [user.id]
+            );
+            if (r.rows.length === 0 || Number(r.rows[0].token_version) !== Number(user.tokenVersion)) {
+                return res.status(401).json({ error: 'Sesión revocada o expirada. Inicia sesión nuevamente.' });
+            }
+            req.user = {
+                id: r.rows[0].id,
+                username: r.rows[0].username,
+                tokenVersion: Number(r.rows[0].token_version),
+            };
+        } else {
+            req.user = user;
+        }
+        return next();
+    } catch (error) {
+        console.error('[AUTH] requireAuth DB error:', error.message);
+        return res.status(503).json({ error: 'Error verificando sesión. Inténtalo de nuevo.' });
+    }
+}
+
+function requireAdmin(req, res, next) {
+    if (!ADMIN_API_KEY) {
+        return res.status(503).json({ error: 'ADMIN_API_KEY no configurada en el servidor.' });
+    }
+    const provided = String(req.headers['x-admin-key'] || '').trim();
+    if (
+        !provided ||
+        provided.length !== ADMIN_API_KEY.length ||
+        !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(ADMIN_API_KEY))
+    ) {
+        return res.status(403).json({ error: 'No autorizado.' });
+    }
     return next();
+}
+
+// ─── Rate Limiters (IP + identificador) ───────────────────────────────────────
+
+const authIpLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 15,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Demasiados intentos desde esta conexión. Espera un minuto.' },
+});
+
+const authUserLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => {
+        const raw = String(
+            req.body?.username || req.body?.identifier || req.body?.email || ''
+        )
+            .trim()
+            .toLowerCase();
+        return raw ? `user:${raw}` : `ip:${req.ip}`;
+    },
+    message: { error: 'Demasiados intentos para esta cuenta. Espera un minuto.' },
+});
+
+const feedbackLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => (req.user?.id ? `fb:${req.user.id}` : `fb:${req.ip}`),
+    message: { error: 'Has enviado demasiados reportes recientes. Intenta más tarde.' },
+});
+
+// ─── Validación Base64 y Cuotas Atómicas de IA ────────────────────────────────
+
+function decodeStrictBase64(input) {
+    if (typeof input !== 'string') return null;
+    const stripped = input.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+    if (!stripped || stripped.length % 4 !== 0) return null;
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(stripped)) return null;
+    try {
+        return Buffer.from(stripped, 'base64');
+    } catch (_) {
+        return null;
+    }
+}
+
+async function consumeAiQuota(userId, isMedia) {
+    if (!(await ensureCloudSchema())) {
+        return { allowed: true };
+    }
+    const pool = getPool();
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const globalRes = await client.query(
+            `INSERT INTO ai_usage_global_daily (usage_date, total_calls)
+             VALUES (CURRENT_DATE, 1)
+             ON CONFLICT (usage_date) DO UPDATE
+             SET total_calls = ai_usage_global_daily.total_calls + 1
+             WHERE ai_usage_global_daily.total_calls < $1
+             RETURNING total_calls`,
+            [AI_DAILY_GLOBAL_LIMIT]
+        );
+        if (globalRes.rows.length === 0) {
+            await client.query('ROLLBACK');
+            return {
+                allowed: false,
+                reason: 'GLOBAL_LIMIT',
+                message: 'La cuota diaria global de IA de la beta se agotó por hoy. Vuelve mañana.',
+            };
+        }
+
+        const userLimit = isMedia ? AI_DAILY_USER_MEDIA_LIMIT : AI_DAILY_USER_TEXT_LIMIT;
+        const userSql = isMedia
+            ? `INSERT INTO ai_usage_daily (user_id, usage_date, media_calls)
+               VALUES ($1, CURRENT_DATE, 1)
+               ON CONFLICT (user_id, usage_date) DO UPDATE
+               SET media_calls = ai_usage_daily.media_calls + 1
+               WHERE ai_usage_daily.media_calls < $2
+               RETURNING media_calls`
+            : `INSERT INTO ai_usage_daily (user_id, usage_date, text_calls)
+               VALUES ($1, CURRENT_DATE, 1)
+               ON CONFLICT (user_id, usage_date) DO UPDATE
+               SET text_calls = ai_usage_daily.text_calls + 1
+               WHERE ai_usage_daily.text_calls < $2
+               RETURNING text_calls`;
+
+        const userRes = await client.query(userSql, [userId, userLimit]);
+        if (userRes.rows.length === 0) {
+            await client.query('ROLLBACK');
+            return {
+                allowed: false,
+                reason: 'USER_LIMIT',
+                message: isMedia
+                    ? `Alcanzaste tu límite diario de ${userLimit} análisis de imagen/audio con IA.`
+                    : `Alcanzaste tu límite diario de ${userLimit} consultas de IA.`,
+            };
+        }
+
+        await client.query('COMMIT');
+        return { allowed: true };
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        console.error('[AI-QUOTA] error:', error.message);
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+async function consumeTikTokQuota(userId) {
+    if (!(await ensureCloudSchema())) {
+        return { allowed: true };
+    }
+    const pool = getPool();
+    const res = await pool.query(
+        `INSERT INTO ai_usage_daily (user_id, usage_date, tiktok_calls)
+         VALUES ($1, CURRENT_DATE, 1)
+         ON CONFLICT (user_id, usage_date) DO UPDATE
+         SET tiktok_calls = ai_usage_daily.tiktok_calls + 1
+         WHERE ai_usage_daily.tiktok_calls < $2
+         RETURNING tiktok_calls`,
+        [userId, TIKTOK_DAILY_USER_LIMIT]
+    );
+    if (res.rows.length === 0) {
+        return {
+            allowed: false,
+            message: `Alcanzaste tu límite diario de ${TIKTOK_DAILY_USER_LIMIT} importaciones de video.`,
+        };
+    }
+    return { allowed: true };
 }
 
 function formatBackupMeta(row) {
@@ -728,20 +1021,38 @@ app.get('/health', (req, res) => {
     });
 });
 
-// ─── Endpoints de IA ──────────────────────────────────────────────────────────
+app.get('/api/config', (req, res) => {
+    return res.json(getRemoteConfig());
+});
 
-app.post('/api/parse-voice', async (req, res) => {
+// ─── Endpoints de IA (Protegidos con Auth + Cuotas Atómicas) ──────────────────
+
+app.post('/api/parse-voice', requireAuth, async (req, res) => {
     try {
-        const { systemPrompt, userMessage, taskType } = req.body;
+        if (!getRemoteConfig().aiEnabled) {
+            return res.status(503).json({
+                error: 'AI_DISABLED',
+                message: 'La IA está temporalmente desactivada por mantenimiento.',
+            });
+        }
+        const { systemPrompt, userMessage, taskType } = req.body || {};
         if (!systemPrompt || !userMessage) {
             return res.status(400).json({ error: 'Faltan parámetros: systemPrompt o userMessage' });
         }
+        if (String(systemPrompt).length > 32768 || String(userMessage).length > 65536) {
+            return res.status(413).json({ error: 'PAYLOAD_TOO_LARGE', message: 'El texto excede el tamaño máximo permitido.' });
+        }
 
-        const expectJson = systemPrompt.includes('JSON EXACTO') ||
-            systemPrompt.toLowerCase().includes('devuelve únicamente este objeto json');
+        const quota = await consumeAiQuota(req.user.id, false);
+        if (!quota.allowed) {
+            return res.status(429).json({ error: 'AI_QUOTA_EXCEEDED', message: quota.message });
+        }
+
+        const expectJson = String(systemPrompt).includes('JSON EXACTO') ||
+            String(systemPrompt).toLowerCase().includes('devuelve únicamente este objeto json');
         const result = await generateAIResponse({
-            systemPrompt,
-            userMessage,
+            systemPrompt: String(systemPrompt),
+            userMessage: String(userMessage),
             expectJson,
             taskType: taskType || (expectJson ? 'fast_json' : 'chat'),
         });
@@ -754,18 +1065,33 @@ app.post('/api/parse-voice', async (req, res) => {
     }
 });
 
-app.post('/api/parse-receipt', async (req, res) => {
+app.post('/api/parse-receipt', requireAuth, async (req, res) => {
     try {
-        const { systemPrompt, textContent, base64Image } = req.body;
+        if (!getRemoteConfig().aiEnabled) {
+            return res.status(503).json({
+                error: 'AI_DISABLED',
+                message: 'La IA está temporalmente desactivada por mantenimiento.',
+            });
+        }
+        const { systemPrompt, textContent, base64Image } = req.body || {};
+        // Nota: en WalletAI `base64Image` transporta texto OCR, no una imagen binaria.
         const ocrText = textContent || base64Image;
         if (!systemPrompt || !ocrText) {
             return res.status(400).json({ error: 'Faltan parámetros: systemPrompt o data del recibo' });
         }
+        if (String(systemPrompt).length > 32768 || String(ocrText).length > 65536) {
+            return res.status(413).json({ error: 'PAYLOAD_TOO_LARGE', message: 'El texto OCR excede el tamaño máximo permitido.' });
+        }
 
-        const expectJson = systemPrompt.toLowerCase().includes('json');
+        const quota = await consumeAiQuota(req.user.id, false);
+        if (!quota.allowed) {
+            return res.status(429).json({ error: 'AI_QUOTA_EXCEEDED', message: quota.message });
+        }
+
+        const expectJson = String(systemPrompt).toLowerCase().includes('json');
         const result = await generateAIResponse({
-            systemPrompt,
-            userMessage: ocrText,
+            systemPrompt: String(systemPrompt),
+            userMessage: String(ocrText),
             expectJson,
             taskType: 'fast_json',
         });
@@ -779,8 +1105,14 @@ app.post('/api/parse-receipt', async (req, res) => {
 });
 
 // Proxy genérico de IA (texto, chat multi-turno y visión/audio base64 para el ecosistema)
-app.post('/api/ai/generate', async (req, res) => {
+app.post('/api/ai/generate', requireAuth, async (req, res) => {
     try {
+        if (!getRemoteConfig().aiEnabled) {
+            return res.status(503).json({
+                error: 'AI_DISABLED',
+                message: 'La IA está temporalmente desactivada por mantenimiento.',
+            });
+        }
         const {
             systemPrompt,
             userMessage,
@@ -795,15 +1127,74 @@ app.post('/api/ai/generate', async (req, res) => {
         if (!userMessage || typeof userMessage !== 'string') {
             return res.status(400).json({ error: 'Falta parámetro obligatorio: userMessage' });
         }
+        if (userMessage.length > 32768 || (systemPrompt && String(systemPrompt).length > 16384)) {
+            return res.status(413).json({ error: 'PAYLOAD_TOO_LARGE', message: 'El prompt excede el tamaño máximo permitido.' });
+        }
+
+        // Validación diferenciada de mediaBase64 y mediaItems (máx. 3 ítems, <= 700 KB imagen, <= 2 MB audio)
+        const MAX_IMAGE_BYTES = 700 * 1024;
+        const MAX_AUDIO_BYTES = 2 * 1024 * 1024;
+        let normalizedMediaBase64;
+        let normalizedMediaItems;
+        let hasMedia = false;
+
+        if (mediaBase64) {
+            const buf = decodeStrictBase64(String(mediaBase64));
+            if (!buf || buf.length === 0) {
+                return res.status(400).json({ error: 'mediaBase64 inválido.' });
+            }
+            const mime = String(mediaMimeType || 'image/jpeg').toLowerCase();
+            const cap = mime.startsWith('audio/') ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
+            if (buf.length > cap) {
+                return res.status(413).json({
+                    error: 'PAYLOAD_TOO_LARGE',
+                    message: 'El archivo multimedia supera el tamaño máximo permitido.',
+                });
+            }
+            normalizedMediaBase64 = buf.toString('base64');
+            hasMedia = true;
+        }
+
+        if (Array.isArray(mediaItems) && mediaItems.length > 0) {
+            if (mediaItems.length > 3) {
+                return res.status(400).json({ error: 'Máximo 3 archivos multimedia por solicitud.' });
+            }
+            normalizedMediaItems = [];
+            for (const item of mediaItems) {
+                if (!item || !item.base64) continue;
+                const buf = decodeStrictBase64(String(item.base64));
+                if (!buf || buf.length === 0) {
+                    return res.status(400).json({ error: 'Uno de los archivos en mediaItems es inválido.' });
+                }
+                const mime = String(item.mimeType || 'image/jpeg').toLowerCase();
+                const cap = mime.startsWith('audio/') ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
+                if (buf.length > cap) {
+                    return res.status(413).json({
+                        error: 'PAYLOAD_TOO_LARGE',
+                        message: 'Una imagen o audio en mediaItems supera el límite permitido.',
+                    });
+                }
+                normalizedMediaItems.push({
+                    mimeType: mime,
+                    base64: buf.toString('base64'),
+                });
+            }
+            if (normalizedMediaItems.length > 0) hasMedia = true;
+        }
+
+        const quota = await consumeAiQuota(req.user.id, hasMedia);
+        if (!quota.allowed) {
+            return res.status(429).json({ error: 'AI_QUOTA_EXCEEDED', message: quota.message });
+        }
 
         const result = await generateAIResponse({
             systemPrompt: systemPrompt ? String(systemPrompt) : undefined,
             userMessage: String(userMessage),
             expectJson: Boolean(expectJson),
-            mediaBase64: mediaBase64 ? String(mediaBase64) : undefined,
+            mediaBase64: normalizedMediaBase64,
             mediaMimeType: mediaMimeType ? String(mediaMimeType) : undefined,
-            mediaItems: Array.isArray(mediaItems) ? mediaItems : undefined,
-            history,
+            mediaItems: normalizedMediaItems,
+            history: Array.isArray(history) ? history.slice(-20) : undefined,
             taskType: String(taskType || 'auto'),
         });
         return res.json(result);
@@ -815,10 +1206,246 @@ app.post('/api/ai/generate', async (req, res) => {
     }
 });
 
+// ─── Proxy de importación de recetas (TikTok/URL) ─────────────────────────────
+
+app.post('/api/cocina/import-url', requireAuth, async (req, res) => {
+    try {
+        if (!getRemoteConfig().tiktokImportEnabled) {
+            return res.status(503).json({
+                error: 'FEATURE_DISABLED',
+                message: 'La importación automática de videos está desactivada temporalmente.',
+            });
+        }
+        const rawUrl = String(req.body?.url || '').trim();
+        if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+            return res.status(400).json({ error: 'Ingresa una URL HTTP/HTTPS válida.' });
+        }
+
+        const quota = await consumeTikTokQuota(req.user.id);
+        if (!quota.allowed) {
+            return res.status(429).json({ error: 'TIKTOK_QUOTA_EXCEEDED', message: quota.message });
+        }
+
+        let info = null;
+        const encodedUrl = encodeURIComponent(rawUrl);
+
+        if (TIKTOK_API_KEY) {
+            const apiHost = 'tiktok-download-video-no-watermark.p.rapidapi.com';
+            const endpoints = [
+                `/tiktok/info?url=${encodedUrl}`,
+                `/tiktok?url=${encodedUrl}`,
+                `/api?url=${encodedUrl}`,
+            ];
+            for (const ep of endpoints) {
+                try {
+                    const r = await axios.get(`https://${apiHost}${ep}`, {
+                        headers: {
+                            'x-rapidapi-host': apiHost,
+                            'x-rapidapi-key': TIKTOK_API_KEY,
+                        },
+                        timeout: 20000,
+                    });
+                    if (r.data && typeof r.data === 'object' && (r.data.data || r.data.url || r.data.video_link_nwm)) {
+                        info = r.data;
+                        break;
+                    }
+                } catch (_) {}
+            }
+        }
+
+        if (!info && rawUrl.toLowerCase().includes('tiktok.com')) {
+            try {
+                const r = await axios.get(`https://www.tikwm.com/api/?url=${encodedUrl}`, {
+                    headers: { Accept: 'application/json' },
+                    timeout: 20000,
+                });
+                if (r.data && typeof r.data === 'object' && r.data.data) {
+                    info = r.data;
+                }
+            } catch (_) {}
+        }
+
+        if (!info) {
+            return res.status(404).json({
+                error: 'VIDEO_NOT_RESOLVED',
+                message: 'No se pudo obtener el video. Puedes pegar el texto de la receta manualmente.',
+            });
+        }
+
+        const data = info.data && typeof info.data === 'object' ? info.data : {};
+        let videoUrl =
+            data.video_link_nwm ||
+            data.play ||
+            data.wmplay ||
+            data.hdplay ||
+            data.url ||
+            info.url ||
+            info.video_link_nwm ||
+            info.play ||
+            info.wmplay ||
+            info.hdplay ||
+            null;
+
+        if (typeof videoUrl === 'string' && videoUrl.startsWith('/')) {
+            videoUrl = `https://www.tikwm.com${videoUrl}`;
+        }
+
+        let allowedHost = null;
+        if (typeof videoUrl === 'string' && /^https:\/\//i.test(videoUrl)) {
+            try {
+                allowedHost = new URL(videoUrl).hostname.toLowerCase();
+            } catch (_) {
+                videoUrl = null;
+            }
+        } else {
+            videoUrl = null;
+        }
+
+        const caption =
+            [data.title, data.desc, data.description, info.title, info.desc, info.description]
+                .map((v) => String(v || '').trim())
+                .find((v) => v.length > 0) || null;
+
+        return res.json({
+            success: true,
+            caption,
+            videoUrl,
+            allowedHost,
+        });
+    } catch (error) {
+        console.error('[COCINA-IMPORT] error:', error.message);
+        return res.status(500).json({ error: 'No se pudo procesar el enlace de video.' });
+    }
+});
+
+// ─── Feedback de Beta ─────────────────────────────────────────────────────────
+
+app.post('/api/feedback', requireAuth, feedbackLimiter, async (req, res) => {
+    try {
+        if (!(await ensureCloudSchema())) {
+            return res.status(503).json({ error: 'CLOUD_DB_NOT_CONFIGURED' });
+        }
+        const appName = String(req.body?.app || 'unknown').trim().slice(0, 40);
+        const appVersion = String(req.body?.appVersion || '').trim().slice(0, 40) || null;
+        const deviceModel = String(req.body?.deviceModel || '').trim().slice(0, 80) || null;
+        const message = String(req.body?.message || '').trim();
+        if (!message || message.length < 3) {
+            return res.status(400).json({ error: 'Escribe un mensaje de feedback.' });
+        }
+        if (message.length > 4000) {
+            return res.status(413).json({ error: 'El mensaje excede el máximo de 4000 caracteres.' });
+        }
+        const pool = getPool();
+        await pool.query(
+            `INSERT INTO beta_feedback (user_id, app, app_version, device_model, message)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [req.user.id, appName, appVersion, deviceModel, message]
+        );
+        return res.status(201).json({ success: true, message: 'Gracias por tu reporte.' });
+    } catch (error) {
+        console.error('[FEEDBACK] error:', error.message);
+        return res.status(500).json({ error: 'No se pudo guardar el feedback.' });
+    }
+});
+
+// ─── Admin de Beta (Códigos de invitación y métricas) ─────────────────────────
+
+app.post('/api/admin/invite-codes', requireAdmin, async (req, res) => {
+    try {
+        if (!(await ensureCloudSchema())) {
+            return res.status(503).json({ error: 'CLOUD_DB_NOT_CONFIGURED' });
+        }
+        const count = Math.min(Math.max(Number(req.body?.count || 1), 1), 25);
+        const maxUses = Math.min(Math.max(Number(req.body?.maxUses || 1), 1), 50);
+        const expiresInDays = Number(req.body?.expiresInDays || 14);
+        const note = String(req.body?.note || '').trim().slice(0, 120) || null;
+        const expiresAt = Number.isFinite(expiresInDays) && expiresInDays > 0
+            ? new Date(Date.now() + expiresInDays * 86400 * 1000).toISOString()
+            : null;
+
+        const pool = getPool();
+        const created = [];
+        const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        for (let i = 0; i < count; i++) {
+            const bytes = crypto.randomBytes(8);
+            const raw = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+            const code = `BETA-${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
+            await pool.query(
+                `INSERT INTO invite_codes (code, max_uses, expires_at, note) VALUES ($1, $2, $3, $4)`,
+                [code, maxUses, expiresAt, note]
+            );
+            created.push({ code, maxUses, expiresAt, note });
+        }
+        return res.status(201).json({ success: true, codes: created });
+    } catch (error) {
+        console.error('[ADMIN] create invite error:', error.message);
+        return res.status(500).json({ error: 'No se pudieron generar códigos.' });
+    }
+});
+
+app.get('/api/admin/invite-codes', requireAdmin, async (req, res) => {
+    try {
+        if (!(await ensureCloudSchema())) {
+            return res.status(503).json({ error: 'CLOUD_DB_NOT_CONFIGURED' });
+        }
+        const pool = getPool();
+        const r = await pool.query(
+            `SELECT code, max_uses, used_count, expires_at, revoked_at, note, created_at
+             FROM invite_codes ORDER BY created_at DESC LIMIT 100`
+        );
+        return res.json({ codes: r.rows });
+    } catch (error) {
+        return res.status(500).json({ error: 'Error listando códigos.' });
+    }
+});
+
+app.delete('/api/admin/invite-codes/:code', requireAdmin, async (req, res) => {
+    try {
+        if (!(await ensureCloudSchema())) {
+            return res.status(503).json({ error: 'CLOUD_DB_NOT_CONFIGURED' });
+        }
+        const pool = getPool();
+        const code = String(req.params.code || '').trim().toUpperCase();
+        await pool.query('UPDATE invite_codes SET revoked_at = NOW() WHERE code = $1', [code]);
+        return res.json({ success: true, revoked: code });
+    } catch (error) {
+        return res.status(500).json({ error: 'Error revocando código.' });
+    }
+});
+
+app.get('/api/admin/stats', requireAdmin, async (req, res) => {
+    try {
+        if (!(await ensureCloudSchema())) {
+            return res.status(503).json({ error: 'CLOUD_DB_NOT_CONFIGURED' });
+        }
+        const pool = getPool();
+        const [users, walletSize, mylifeSize, aiToday] = await Promise.all([
+            pool.query('SELECT COUNT(*)::int AS total FROM wallet_users'),
+            pool.query('SELECT COALESCE(SUM(size_bytes), 0)::bigint AS bytes FROM wallet_backups'),
+            pool.query('SELECT COALESCE(SUM(size_bytes), 0)::bigint AS bytes FROM mylifeos_backups'),
+            pool.query('SELECT COALESCE(total_calls, 0)::int AS total FROM ai_usage_global_daily WHERE usage_date = CURRENT_DATE'),
+        ]);
+        return res.json({
+            users: users.rows[0]?.total || 0,
+            maxBetaUsers: MAX_BETA_USERS,
+            walletBackupsBytes: Number(walletSize.rows[0]?.bytes || 0),
+            myLifeOSBackupsBytes: Number(mylifeSize.rows[0]?.bytes || 0),
+            aiCallsToday: aiToday.rows[0]?.total || 0,
+            aiDailyGlobalLimit: AI_DAILY_GLOBAL_LIMIT,
+            config: getRemoteConfig(),
+        });
+    } catch (error) {
+        return res.status(500).json({ error: 'Error consultando estadísticas.' });
+    }
+});
+
 // ─── Endpoints de Cuenta en la Nube & Respaldos ───────────────────────────────
 
-app.post('/api/auth/register', async (req, res) => {
+app.post('/api/auth/register', authIpLimiter, authUserLimiter, async (req, res) => {
     try {
+        if (!getRemoteConfig().registrationOpen) {
+            return res.status(403).json({ error: 'El registro de nuevas cuentas está cerrado temporalmente.' });
+        }
         if (!(await ensureCloudSchema())) {
             return res.status(503).json({
                 error: 'CLOUD_DB_NOT_CONFIGURED',
@@ -831,38 +1458,96 @@ app.post('/api/auth/register', async (req, res) => {
         const displayName = String(req.body.displayName || '').trim() || rawUser;
         const rawEmail = String(req.body.email || '').trim().toLowerCase();
         const email = rawEmail.includes('@') ? rawEmail : null;
+        const inviteCode = String(req.body.inviteCode || '').trim().toUpperCase();
 
         if (rawUser.length < 3) {
             return res.status(400).json({ error: 'El usuario debe tener al menos 3 caracteres.' });
         }
-        if (password.length < 6) {
-            return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres.' });
+        if (password.length < 8) {
+            return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres.' });
+        }
+        if (INVITE_ONLY && !inviteCode) {
+            return res.status(403).json({
+                error: 'INVITE_REQUIRED',
+                message: 'Esta beta cerrada requiere un código de invitación válido.',
+            });
         }
 
         const pool = getPool();
-        const existing = await pool.query('SELECT id FROM wallet_users WHERE username = $1', [rawUser]);
-        if (existing.rows.length > 0) {
-            return res.status(409).json({ error: 'Ese nombre de usuario ya está registrado.' });
-        }
-        if (email) {
-            const existingEmail = await pool.query('SELECT id FROM wallet_users WHERE LOWER(email) = $1', [email]);
-            if (existingEmail.rows.length > 0) {
-                return res.status(409).json({ error: 'Ese correo ya está vinculado a otra cuenta.' });
+        const client = await pool.connect();
+        let user;
+        let recoveryKey;
+        try {
+            await client.query('BEGIN');
+            // Lock consultivo para garantizar tope atómico de MAX_BETA_USERS
+            await client.query('SELECT pg_advisory_xact_lock(918273645)');
+
+            const countRes = await client.query('SELECT COUNT(*)::int AS total FROM wallet_users');
+            if ((countRes.rows[0]?.total || 0) >= MAX_BETA_USERS) {
+                await client.query('ROLLBACK');
+                return res.status(403).json({
+                    error: 'BETA_FULL',
+                    message: 'La beta cerrada alcanzó su cupo máximo de cuentas.',
+                });
             }
+
+            if (INVITE_ONLY || inviteCode) {
+                const inviteRes = await client.query(
+                    `UPDATE invite_codes
+                     SET used_count = used_count + 1
+                     WHERE code = $1
+                       AND used_count < max_uses
+                       AND revoked_at IS NULL
+                       AND (expires_at IS NULL OR expires_at > NOW())
+                     RETURNING code`,
+                    [inviteCode]
+                );
+                if (inviteRes.rows.length === 0) {
+                    await client.query('ROLLBACK');
+                    return res.status(403).json({
+                        error: 'INVALID_INVITE_CODE',
+                        message: 'El código de invitación es inválido, ya fue usado o expiró.',
+                    });
+                }
+            }
+
+            const existing = await client.query('SELECT id FROM wallet_users WHERE username = $1', [rawUser]);
+            if (existing.rows.length > 0) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({ error: 'Ese nombre de usuario ya está registrado.' });
+            }
+            if (email) {
+                const existingEmail = await client.query('SELECT id FROM wallet_users WHERE LOWER(email) = $1', [email]);
+                if (existingEmail.rows.length > 0) {
+                    await client.query('ROLLBACK');
+                    return res.status(409).json({ error: 'Ese correo ya está vinculado a otra cuenta.' });
+                }
+            }
+
+            const passwordHash = hashPassword(password);
+            recoveryKey = generateRecoveryKey();
+            const recoveryKeyHash = hashPassword(normalizeRecoveryKey(recoveryKey));
+
+            const inserted = await client.query(
+                `INSERT INTO wallet_users (username, password_hash, display_name, email, recovery_key_hash, token_version)
+                 VALUES ($1, $2, $3, $4, $5, 1)
+                 RETURNING id, username, display_name, email, recovery_key_hash, token_version, created_at`,
+                [rawUser, passwordHash, displayName, email, recoveryKeyHash]
+            );
+            user = inserted.rows[0];
+            await client.query('COMMIT');
+        } catch (txErr) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw txErr;
+        } finally {
+            client.release();
         }
 
-        const passwordHash = hashPassword(password);
-        const recoveryKey = generateRecoveryKey();
-        const recoveryKeyHash = hashPassword(normalizeRecoveryKey(recoveryKey));
-
-        const inserted = await pool.query(
-            `INSERT INTO wallet_users (username, password_hash, display_name, email, recovery_key_hash)
-             VALUES ($1, $2, $3, $4, $5)
-             RETURNING id, username, display_name, email, recovery_key_hash, created_at`,
-            [rawUser, passwordHash, displayName, email, recoveryKeyHash]
-        );
-        const user = inserted.rows[0];
-        const token = signToken({ id: user.id, username: user.username });
+        const token = signToken({
+            id: user.id,
+            username: user.username,
+            tokenVersion: Number(user.token_version || 1),
+        });
 
         return res.status(201).json({
             token,
@@ -877,7 +1562,7 @@ app.post('/api/auth/register', async (req, res) => {
     }
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', authIpLimiter, authUserLimiter, async (req, res) => {
     try {
         if (!(await ensureCloudSchema())) {
             return res.status(503).json({
@@ -895,7 +1580,7 @@ app.post('/api/auth/login', async (req, res) => {
 
         const pool = getPool();
         const result = await pool.query(
-            `SELECT id, username, password_hash, display_name, email, recovery_key_hash, created_at
+            `SELECT id, username, password_hash, display_name, email, recovery_key_hash, token_version, created_at
              FROM wallet_users
              WHERE username = $1 OR (email IS NOT NULL AND LOWER(email) = $1)`,
             [rawUser]
@@ -906,7 +1591,11 @@ app.post('/api/auth/login', async (req, res) => {
         }
 
         const user = result.rows[0];
-        const token = signToken({ id: user.id, username: user.username });
+        const token = signToken({
+            id: user.id,
+            username: user.username,
+            tokenVersion: Number(user.token_version || 1),
+        });
 
         const [backupRes, myLifeRes] = await Promise.all([
             pool.query(
@@ -1033,11 +1722,15 @@ app.patch('/api/auth/profile', requireAuth, async (req, res) => {
             `UPDATE wallet_users
              SET username = $1, display_name = $2, email = $3, updated_at = NOW()
              WHERE id = $4
-             RETURNING id, username, display_name, email, recovery_key_hash, created_at`,
+             RETURNING id, username, display_name, email, recovery_key_hash, token_version, created_at`,
             [nextUsername, nextDisplayName || nextUsername, nextEmail, current.id]
         );
         const freshUser = updated.rows[0];
-        const freshToken = signToken({ id: freshUser.id, username: freshUser.username });
+        const freshToken = signToken({
+            id: freshUser.id,
+            username: freshUser.username,
+            tokenVersion: Number(freshUser.token_version || 1),
+        });
 
         return res.json({
             success: true,
@@ -1057,12 +1750,12 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
         }
         const currentPassword = String(req.body.currentPassword || '');
         const newPassword = String(req.body.newPassword || '');
-        if (newPassword.length < 6) {
-            return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 6 caracteres.' });
+        if (newPassword.length < 8) {
+            return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 8 caracteres.' });
         }
 
         const pool = getPool();
-        const userRes = await pool.query('SELECT id, password_hash FROM wallet_users WHERE id = $1', [req.user.id]);
+        const userRes = await pool.query('SELECT id, username, password_hash FROM wallet_users WHERE id = $1', [req.user.id]);
         if (userRes.rows.length === 0) {
             return res.status(404).json({ error: 'Usuario no encontrado.' });
         }
@@ -1070,14 +1763,104 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
             return res.status(403).json({ error: 'La contraseña actual es incorrecta.' });
         }
 
-        await pool.query(
-            'UPDATE wallet_users SET password_hash = $1, updated_at = NOW() WHERE id = $2',
+        const updated = await pool.query(
+            `UPDATE wallet_users
+             SET password_hash = $1, token_version = token_version + 1, updated_at = NOW()
+             WHERE id = $2
+             RETURNING token_version`,
             [hashPassword(newPassword), req.user.id]
         );
-        return res.json({ success: true, message: 'Contraseña actualizada correctamente.' });
+        const freshToken = signToken({
+            id: req.user.id,
+            username: userRes.rows[0].username,
+            tokenVersion: Number(updated.rows[0].token_version),
+        });
+        return res.json({
+            success: true,
+            token: freshToken,
+            message: 'Contraseña actualizada correctamente. Las demás sesiones fueron cerradas.',
+        });
     } catch (error) {
         console.error('[AUTH] change-password error:', error.message);
         return res.status(500).json({ error: 'No se pudo cambiar la contraseña.' });
+    }
+});
+
+app.post('/api/auth/logout-all', requireAuth, async (req, res) => {
+    try {
+        if (!(await ensureCloudSchema())) {
+            return res.status(503).json({ error: 'CLOUD_DB_NOT_CONFIGURED' });
+        }
+        const pool = getPool();
+        const updated = await pool.query(
+            `UPDATE wallet_users
+             SET token_version = token_version + 1, updated_at = NOW()
+             WHERE id = $1
+             RETURNING id, username, token_version`,
+            [req.user.id]
+        );
+        if (updated.rows.length === 0) {
+            return res.status(404).json({ error: 'Usuario no encontrado.' });
+        }
+        const row = updated.rows[0];
+        const freshToken = signToken({
+            id: row.id,
+            username: row.username,
+            tokenVersion: Number(row.token_version),
+        });
+        return res.json({
+            success: true,
+            token: freshToken,
+            message: 'Se cerraron todas las demás sesiones activas.',
+        });
+    } catch (error) {
+        console.error('[AUTH] logout-all error:', error.message);
+        return res.status(500).json({ error: 'No se pudieron cerrar las demás sesiones.' });
+    }
+});
+
+app.delete('/api/auth/account', requireAuth, async (req, res) => {
+    try {
+        if (!(await ensureCloudSchema())) {
+            return res.status(503).json({ error: 'CLOUD_DB_NOT_CONFIGURED' });
+        }
+        const currentPassword = String(req.body?.currentPassword || '');
+        if (!currentPassword) {
+            return res.status(400).json({ error: 'Ingresa tu contraseña actual para confirmar la eliminación.' });
+        }
+        const pool = getPool();
+        const userRes = await pool.query('SELECT id, password_hash FROM wallet_users WHERE id = $1', [req.user.id]);
+        if (userRes.rows.length === 0) {
+            return res.status(404).json({ error: 'Usuario no encontrado.' });
+        }
+        if (!verifyPassword(currentPassword, userRes.rows[0].password_hash)) {
+            return res.status(403).json({ error: 'Contraseña actual incorrecta.' });
+        }
+
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query('DELETE FROM beta_feedback WHERE user_id = $1', [req.user.id]);
+            await client.query('DELETE FROM ai_usage_daily WHERE user_id = $1', [req.user.id]);
+            await client.query('DELETE FROM mylifeos_backups WHERE user_id = $1', [req.user.id]);
+            await client.query('DELETE FROM wallet_backups WHERE user_id = $1', [req.user.id]);
+            await client.query('DELETE FROM ecosystem_summaries WHERE user_id = $1', [req.user.id]);
+            await client.query('DELETE FROM ecosystem_pending_tx WHERE user_id = $1', [req.user.id]);
+            await client.query('DELETE FROM wallet_users WHERE id = $1', [req.user.id]);
+            await client.query('COMMIT');
+        } catch (txErr) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw txErr;
+        } finally {
+            client.release();
+        }
+        return res.json({
+            success: true,
+            message: 'Tu cuenta y todos tus datos en la nube fueron eliminados permanentemente.',
+        });
+    } catch (error) {
+        console.error('[AUTH] delete account error:', error.message);
+        return res.status(500).json({ error: 'No se pudo eliminar la cuenta.' });
     }
 });
 
@@ -1109,7 +1892,7 @@ app.post('/api/auth/recovery-key/regenerate', requireAuth, async (req, res) => {
     }
 });
 
-app.post('/api/auth/recover-password', async (req, res) => {
+app.post('/api/auth/recover-password', authIpLimiter, authUserLimiter, async (req, res) => {
     try {
         if (!(await ensureCloudSchema())) {
             return res.status(503).json({ error: 'CLOUD_DB_NOT_CONFIGURED' });
@@ -1121,8 +1904,8 @@ app.post('/api/auth/recover-password', async (req, res) => {
         if (!identifier || !recoveryKey) {
             return res.status(400).json({ error: 'Ingresa tu usuario/correo y tu clave de recuperación.' });
         }
-        if (newPassword.length < 6) {
-            return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 6 caracteres.' });
+        if (newPassword.length < 8) {
+            return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 8 caracteres.' });
         }
 
         const pool = getPool();
@@ -1132,19 +1915,27 @@ app.post('/api/auth/recover-password', async (req, res) => {
              WHERE username = $1 OR (email IS NOT NULL AND LOWER(email) = $1)`,
             [identifier]
         );
-        if (userRes.rows.length === 0 || !userRes.rows[0].recovery_key_hash) {
-            return res.status(401).json({ error: 'Cuenta no encontrada o sin clave de recuperación configurada.' });
+        if (
+            userRes.rows.length === 0 ||
+            !userRes.rows[0].recovery_key_hash ||
+            !verifyPassword(recoveryKey, userRes.rows[0].recovery_key_hash)
+        ) {
+            return res.status(401).json({ error: 'Datos de recuperación incorrectos.' });
         }
         const user = userRes.rows[0];
-        if (!verifyPassword(recoveryKey, user.recovery_key_hash)) {
-            return res.status(401).json({ error: 'Clave de recuperación incorrecta.' });
-        }
 
-        await pool.query(
-            'UPDATE wallet_users SET password_hash = $1, updated_at = NOW() WHERE id = $2',
+        const updated = await pool.query(
+            `UPDATE wallet_users
+             SET password_hash = $1, token_version = token_version + 1, updated_at = NOW()
+             WHERE id = $2
+             RETURNING token_version`,
             [hashPassword(newPassword), user.id]
         );
-        const token = signToken({ id: user.id, username: user.username });
+        const token = signToken({
+            id: user.id,
+            username: user.username,
+            tokenVersion: Number(updated.rows[0].token_version),
+        });
         return res.json({
             success: true,
             token,
@@ -1157,7 +1948,7 @@ app.post('/api/auth/recover-password', async (req, res) => {
     }
 });
 
-app.post('/api/auth/recover-username', async (req, res) => {
+app.post('/api/auth/recover-username', authIpLimiter, authUserLimiter, async (req, res) => {
     try {
         if (!(await ensureCloudSchema())) {
             return res.status(503).json({ error: 'CLOUD_DB_NOT_CONFIGURED' });
@@ -1180,14 +1971,14 @@ app.post('/api/auth/recover-username', async (req, res) => {
             [email]
         );
         if (userRes.rows.length === 0) {
-            return res.status(404).json({ error: 'No encontramos ninguna cuenta con ese correo vinculado.' });
+            return res.status(401).json({ error: 'No pudimos verificar los datos proporcionados.' });
         }
 
         const user = userRes.rows[0];
         const validPass = password && verifyPassword(password, user.password_hash);
         const validKey = recoveryKey && user.recovery_key_hash && verifyPassword(recoveryKey, user.recovery_key_hash);
         if (!validPass && !validKey) {
-            return res.status(401).json({ error: 'La contraseña o clave de recuperación no coincide.' });
+            return res.status(401).json({ error: 'No pudimos verificar los datos proporcionados.' });
         }
 
         return res.json({
@@ -1227,7 +2018,7 @@ app.get('/api/backup/status', requireAuth, async (req, res) => {
     }
 });
 
-app.post('/api/backup/upload', requireAuth, async (req, res) => {
+app.post('/api/backup/upload', requireAuth, backupJsonParser, async (req, res) => {
     try {
         if (!(await ensureCloudSchema())) {
             return res.status(503).json({
@@ -1247,11 +2038,24 @@ app.post('/api/backup/upload', requireAuth, async (req, res) => {
             payloadBase64,
             baseUpdatedAt,
             force = false,
-        } = req.body;
+        } = req.body || {};
 
         if (!deviceId || !checksum || !payloadBase64) {
             return res.status(400).json({ error: 'Faltan datos obligatorios del respaldo.' });
         }
+
+        const decodedBuf = decodeStrictBase64(String(payloadBase64));
+        if (!decodedBuf || decodedBuf.length === 0) {
+            return res.status(400).json({ error: 'El respaldo enviado no es base64 válido.' });
+        }
+        const sizeBytes = decodedBuf.length;
+        if (sizeBytes > MAX_WALLET_BACKUP_BYTES) {
+            return res.status(413).json({
+                error: 'PAYLOAD_TOO_LARGE',
+                message: 'El respaldo de WalletAI supera el límite máximo de 10 MB.',
+            });
+        }
+        const normalizedPayloadBase64 = decodedBuf.toString('base64');
 
         const pool = getPool();
         const existingRes = await pool.query(
@@ -1275,7 +2079,6 @@ app.post('/api/backup/upload', requireAuth, async (req, res) => {
             }
         }
 
-        const sizeBytes = Buffer.byteLength(payloadBase64, 'base64');
         const upsert = await pool.query(
             `INSERT INTO wallet_backups (
                 user_id, device_id, device_name, schema_version,
@@ -1303,7 +2106,7 @@ app.post('/api/backup/upload', requireAuth, async (req, res) => {
                 Number(transactionsCount) || 0,
                 Number(categoriesCount) || 0,
                 String(checksum),
-                String(payloadBase64),
+                normalizedPayloadBase64,
                 sizeBytes,
             ]
         );
@@ -1559,7 +2362,11 @@ app.get('/api/mylifeos/backup/status', requireAuth, async (req, res) => {
 app.post(
     '/api/mylifeos/backup/upload',
     requireAuth,
-    express.raw({ type: 'application/zip', limit: '50mb' }),
+    express.raw({ type: 'application/zip', limit: '20mb' }),
+    (req, res, next) => {
+        if (Buffer.isBuffer(req.body)) return next();
+        return backupJsonParser(req, res, next);
+    },
     async (req, res) => {
         try {
             if (!(await ensureCloudSchema())) {
@@ -1603,22 +2410,45 @@ app.post(
                 if (!deviceId || sizeBytes === 0) {
                     return res.status(400).json({ error: 'Faltan datos obligatorios del respaldo de MyLifeOS.' });
                 }
+                if (sizeBytes > MAX_MYLIFEOS_BACKUP_BYTES) {
+                    return res.status(413).json({
+                        error: 'PAYLOAD_TOO_LARGE',
+                        message: 'El respaldo de MyLifeOS supera el límite máximo de 15 MB.',
+                    });
+                }
                 payloadBase64 = rawZip.toString('base64');
             } else {
                 const body = req.body || {};
                 deviceId = body.deviceId;
                 deviceName = body.deviceName;
                 schemaVersion = body.schemaVersion ?? 16;
-                includesPhotos = body.includesPhotos ?? false;
+                includesPhotos = Boolean(body.includesPhotos);
                 checksum = body.checksum;
-                payloadBase64 = body.payloadBase64;
                 baseUpdatedAt = body.baseUpdatedAt;
                 force = Boolean(body.force);
 
-                if (!deviceId || !checksum || !payloadBase64) {
+                if (!deviceId || !checksum || !body.payloadBase64) {
                     return res.status(400).json({ error: 'Faltan datos obligatorios del respaldo de MyLifeOS.' });
                 }
-                sizeBytes = Buffer.byteLength(payloadBase64, 'base64');
+                const decodedBuf = decodeStrictBase64(String(body.payloadBase64));
+                if (!decodedBuf || decodedBuf.length === 0) {
+                    return res.status(400).json({ error: 'El respaldo enviado no es base64 válido.' });
+                }
+                sizeBytes = decodedBuf.length;
+                if (sizeBytes > MAX_MYLIFEOS_BACKUP_BYTES) {
+                    return res.status(413).json({
+                        error: 'PAYLOAD_TOO_LARGE',
+                        message: 'El respaldo de MyLifeOS supera el límite máximo de 15 MB.',
+                    });
+                }
+                payloadBase64 = decodedBuf.toString('base64');
+            }
+
+            if (includesPhotos && !getRemoteConfig().cloudPhotosEnabled) {
+                return res.status(403).json({
+                    error: 'CLOUD_PHOTOS_DISABLED',
+                    message: 'Las fotos en backups en la nube están desactivadas durante la beta. Desactiva "Incluir fotos" para subir.',
+                });
             }
 
             const pool = getPool();
@@ -1713,6 +2543,34 @@ app.get('/api/mylifeos/backup/download', requireAuth, async (req, res) => {
         console.error('[MYLIFEOS-BACKUP] download error:', error.message);
         return res.status(500).json({ error: 'No se pudo descargar el respaldo de MyLifeOS.' });
     }
+});
+
+// ─── Error Handler Global JSON (413 / 400 / CORS) ────────────────────────────
+app.use((err, req, res, next) => {
+    if (!err) return next();
+    if (err.type === 'entity.too.large' || err.status === 413) {
+        return res.status(413).json({
+            error: 'PAYLOAD_TOO_LARGE',
+            message: 'La solicitud excede el tamaño máximo permitido por el servidor.',
+        });
+    }
+    if (err.type === 'entity.parse.failed' || err instanceof SyntaxError) {
+        return res.status(400).json({
+            error: 'INVALID_JSON',
+            message: 'El cuerpo JSON enviado no es válido.',
+        });
+    }
+    if (err.message === 'CORS_NOT_ALLOWED') {
+        return res.status(403).json({
+            error: 'CORS_NOT_ALLOWED',
+            message: 'Origen no permitido.',
+        });
+    }
+    console.error('[SERVER] Unhandled error:', err.message);
+    return res.status(err.status || 500).json({
+        error: 'INTERNAL_SERVER_ERROR',
+        message: 'Error interno del servidor.',
+    });
 });
 
 app.listen(PORT, () => {

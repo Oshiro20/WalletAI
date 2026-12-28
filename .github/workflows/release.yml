@@ -4,26 +4,85 @@ on:
   push:
     tags:
       - 'v*.*.*'
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       version:
-        description: 'Versión a notificar por FCM (ej. v1.8.2)'
+        description: 'Versión a notificar por FCM (ej. v1.8.4)'
         required: true
 
 jobs:
-  release:
+  build-and-release:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    environment: WALLETAI
     permissions:
       contents: write
+
     steps:
       - uses: actions/checkout@v4
 
       - name: Extract version from tag
         id: version
         run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      # ── Firma oficial persistente (obligatoria; sin fallback a debug) ────
+      - name: Setup Android Release Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.WALLETAI_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.WALLETAI_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.WALLETAI_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.WALLETAI_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "ERROR: Faltan secretos de firma (WALLETAI_KEYSTORE_BASE64 / WALLETAI_STORE_PASSWORD / WALLETAI_KEY_PASSWORD / WALLETAI_KEY_ALIAS)."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > android/app/walletai-release.jks
+          printf "storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=walletai-release.jks\n" \
+            "$(printf '%s' "$STORE_PASSWORD" | tr -d '\r\n')" \
+            "$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')" \
+            "$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n')" > android/key.properties
+          keytool -list -keystore android/app/walletai-release.jks \
+            -storepass "$(printf '%s' "$STORE_PASSWORD" | tr -d '\r\n')" | grep -E "Alias|SHA256" || true
+
+      # ── Configurar google-services.json para FCM (opcional) ──────────────
+      - name: Setup Firebase google-services.json (optional)
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.WALLETAI_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > android/app/google-services.json
+            echo "google-services.json configurado para FCM."
+          else
+            echo "Sin WALLETAI_GOOGLE_SERVICES_JSON_BASE64: compilando sin FCM."
+          fi
+
+      # ── Build APK release universal único ────────────────────────────────
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Rename APK and generate SHA-256
+        run: |
+          VERSION=${{ steps.version.outputs.VERSION }}
+          cd build/app/outputs/flutter-apk
+          mv app-release.apk WalletAI-${VERSION}.apk
+          sha256sum WalletAI-${VERSION}.apk > WalletAI-${VERSION}.apk.sha256
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -32,25 +91,80 @@ jobs:
           name: "WalletAI ${{ steps.version.outputs.VERSION }}"
           body: |
             ## WalletAI ${{ steps.version.outputs.VERSION }}
-            
-            Nueva versión disponible. Actualiza para obtener las últimas mejoras.
-            
-            > MyLifeOS detectará esta versión automáticamente y te notificará.
+
+            Nueva versión disponible con mejoras de seguridad, privacidad, IA autenticada y estabilidad.
+
+            ### Instalación en Android
+            - **APK Universal (`WalletAI-${{ steps.version.outputs.VERSION }}.apk`)** + checksum `WalletAI-${{ steps.version.outputs.VERSION }}.apk.sha256`.
+
+            > WalletAI y MyLifeOS detectarán esta versión automáticamente (OTA).
+          files: |
+            build/app/outputs/flutter-apk/WalletAI-${{ steps.version.outputs.VERSION }}.apk
+            build/app/outputs/flutter-apk/WalletAI-${{ steps.version.outputs.VERSION }}.apk.sha256
           draft: false
           prerelease: false
 
-  notify-fcm:
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
       - name: Send FCM Update Push (optional)
         env:
           FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
-          VERSION: ${{ github.event.release.tag_name || github.event.inputs.version }}
+          VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
           if [ -z "$FCM_SERVICE_ACCOUNT_JSON" ] || [ -z "$VERSION" ]; then
             echo "Sin FCM_SERVICE_ACCOUNT_JSON o VERSION: omitiendo push instantáneo."
             exit 0
+          fi
+          pip install -q google-auth requests
+          python3 - <<'PY'
+          import json, os, requests
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import Request
+
+          info = json.loads(os.environ["FCM_SERVICE_ACCOUNT_JSON"])
+          project_id = info["project_id"]
+          creds = service_account.Credentials.from_service_account_info(
+              info,
+              scopes=["https://www.googleapis.com/auth/firebase.messaging"],
+          )
+          creds.refresh(Request())
+          version = os.environ["VERSION"]
+          url = f"https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
+          payload = {
+              "message": {
+                  "topic": "releases_walletai",
+                  "android": {"priority": "high"},
+                  "data": {
+                      "type": "app_update",
+                      "app": "walletai",
+                      "version": version,
+                      "body": f"WalletAI {version} ya está lista para descargar e instalar.",
+                  },
+              }
+          }
+          resp = requests.post(
+              url,
+              headers={
+                  "Authorization": f"Bearer {creds.token}",
+                  "Content-Type": "application/json",
+              },
+              json=payload,
+              timeout=20,
+          )
+          print("FCM status:", resp.status_code, resp.text)
+          resp.raise_for_status()
+          PY
+
+  notify-fcm-manual:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send FCM Update Push (manual)
+        env:
+          FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
+          VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ -z "$FCM_SERVICE_ACCOUNT_JSON" ] || [ -z "$VERSION" ]; then
+            echo "Sin FCM_SERVICE_ACCOUNT_JSON o VERSION."
+            exit 1
           fi
           pip install -q google-auth requests
           python3 - <<'PY'

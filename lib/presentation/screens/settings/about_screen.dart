@@ -214,9 +214,9 @@ class _AboutScreenState extends State<AboutScreen> {
                   children: [
                     ListTile(
                       leading: const Icon(Icons.privacy_tip_outlined),
-                      title: const Text('Privacidad'),
+                      title: const Text('Privacidad y Datos'),
                       subtitle: const Text(
-                        'Todos tus datos se almacenan localmente en tu dispositivo.\nWalletAI no envía información a ningún servidor externo.',
+                        'Tu base de datos principal vive en tu dispositivo. Solo cuando activas funciones conectadas se envían datos al servidor seguro del ecosistema (respaldo en nube opcional sin cifrado E2E en beta, resumen hacia MyLifeOS, consultas a IA, notificaciones push FCM, tasas de cambio y verificación de actualizaciones en GitHub).',
                       ),
                     ),
                   ],
