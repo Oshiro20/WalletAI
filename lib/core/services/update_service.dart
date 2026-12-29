@@ -214,29 +214,38 @@ class UpdateService {
         },
       );
 
-      // Verificar integridad SHA-256 si el release publica el checksum oficial
-      if (sha256Url != null && sha256Url.isNotEmpty) {
-        final shaResp = await _dio.get<String>(
-          sha256Url,
-          options: Options(responseType: ResponseType.plain),
+      // Verificar integridad SHA-256 en streaming (fail-closed)
+      final file = File(savePath);
+      if (sha256Url == null || sha256Url.isEmpty) {
+        if (await file.exists()) {
+          await file.delete();
+        }
+        throw Exception(
+          'Error de integridad: el release no incluye archivo SHA-256 oficial.',
         );
-        final match = RegExp(r'[a-fA-F0-9]{64}').firstMatch(shaResp.data ?? '');
-        if (match == null) {
-          throw Exception(
-            'Error de integridad: formato SHA-256 inválido en el release.',
-          );
+      }
+      final shaResp = await _dio.get<String>(
+        sha256Url,
+        options: Options(responseType: ResponseType.plain),
+      );
+      final match = RegExp(r'[a-fA-F0-9]{64}').firstMatch(shaResp.data ?? '');
+      if (match == null) {
+        if (await file.exists()) {
+          await file.delete();
         }
-        final expectedHash = match.group(0)!.toLowerCase();
-        final file = File(savePath);
-        final actualHash = sha256.convert(await file.readAsBytes()).toString();
-        if (actualHash != expectedHash) {
-          if (await file.exists()) {
-            await file.delete();
-          }
-          throw Exception(
-            'Error de integridad: el archivo APK no coincide con su SHA-256 oficial.',
-          );
+        throw Exception(
+          'Error de integridad: formato SHA-256 inválido en el release.',
+        );
+      }
+      final expectedHash = match.group(0)!.toLowerCase();
+      final actualHash = (await sha256.bind(file.openRead()).first).toString();
+      if (actualHash != expectedHash) {
+        if (await file.exists()) {
+          await file.delete();
         }
+        throw Exception(
+          'Error de integridad: el archivo APK no coincide con su SHA-256 oficial.',
+        );
       }
 
       // En Android, lanzar el instalador vía canal nativo para limpiar la tarea

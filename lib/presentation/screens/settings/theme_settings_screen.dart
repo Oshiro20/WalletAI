@@ -94,41 +94,52 @@ class _ThemeModeSelector extends StatelessWidget {
         final (mode, icon, label) = e;
         final isSelected = current == mode;
         return Expanded(
-          child: GestureDetector(
-            onTap: () => onChanged(mode),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              margin: const EdgeInsets.only(right: 8),
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? cs.primaryContainer
-                    : cs.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isSelected ? cs.primary : Colors.transparent,
-                  width: 2,
-                ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: 26,
-                    color: isSelected ? cs.primary : cs.onSurfaceVariant,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    label,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: isSelected ? cs.primary : cs.onSurfaceVariant,
-                      fontWeight: isSelected
-                          ? FontWeight.bold
-                          : FontWeight.normal,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Semantics(
+              button: true,
+              selected: isSelected,
+              label: 'Modo $label',
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => onChanged(mode),
+                  borderRadius: BorderRadius.circular(14),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? cs.primaryContainer
+                          : cs.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isSelected ? cs.primary : Colors.transparent,
+                        width: 2,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          icon,
+                          size: 26,
+                          color: isSelected ? cs.primary : cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          label,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: isSelected ? cs.primary : cs.onSurfaceVariant,
+                            fontWeight: isSelected
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -155,57 +166,71 @@ class _ColorThemeGrid extends StatelessWidget {
         crossAxisCount: 4,
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        childAspectRatio: 0.85,
+        childAspectRatio: 0.78,
       ),
       itemCount: kAvailableThemes.length,
       itemBuilder: (context, i) {
         final t = kAvailableThemes[i];
         final isSelected = t.id == currentId;
-        return GestureDetector(
-          onTap: () => onSelect(t.seed),
-          child: AnimatedScale(
-            scale: isSelected ? 1.0 : 0.92,
-            duration: const Duration(milliseconds: 200),
-            child: Column(
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    color: t.seed,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isSelected ? t.seed : Colors.transparent,
-                      width: 3,
+        final checkColor =
+            ThemeData.estimateBrightnessForColor(t.seed) == Brightness.light
+            ? Colors.black87
+            : Colors.white;
+        return Semantics(
+          button: true,
+          selected: isSelected,
+          label: 'Tema ${t.name}',
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => onSelect(t.seed),
+              borderRadius: BorderRadius.circular(14),
+              child: AnimatedScale(
+                scale: isSelected ? 1.0 : 0.92,
+                duration: const Duration(milliseconds: 200),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: t.seed,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isSelected ? t.seed : Colors.transparent,
+                          width: 3,
+                        ),
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: t.seed.withValues(alpha: 0.5),
+                                  blurRadius: 12,
+                                  spreadRadius: 2,
+                                ),
+                              ]
+                            : [],
+                      ),
+                      child: isSelected
+                          ? Icon(Icons.check, color: checkColor, size: 26)
+                          : null,
                     ),
-                    boxShadow: isSelected
-                        ? [
-                            BoxShadow(
-                              color: t.seed.withValues(alpha: 0.5),
-                              blurRadius: 12,
-                              spreadRadius: 2,
-                            ),
-                          ]
-                        : [],
-                  ),
-                  child: isSelected
-                      ? const Icon(Icons.check, color: Colors.white, size: 26)
-                      : null,
+                    const SizedBox(height: 6),
+                    Text(
+                      t.name,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontWeight: isSelected
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                      ),
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  t.name,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontWeight: isSelected
-                        ? FontWeight.bold
-                        : FontWeight.normal,
-                  ),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+              ),
             ),
           ),
         );

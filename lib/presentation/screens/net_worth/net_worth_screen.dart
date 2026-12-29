@@ -302,7 +302,9 @@ class _FinancialHealthCard extends StatelessWidget {
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 14,
                   fontWeight: FontWeight.w800,
-                  color: score >= 60 ? AppColors.income : AppColors.expense,
+                  color: score >= 60
+                      ? AppColors.incomeOf(context)
+                      : AppColors.expenseOf(context),
                 ),
               ),
             ],
@@ -315,7 +317,9 @@ class _FinancialHealthCard extends StatelessWidget {
               minHeight: 10,
               backgroundColor: cs.surfaceContainerHighest,
               valueColor: AlwaysStoppedAnimation<Color>(
-                score >= 60 ? AppColors.income : AppColors.expense,
+                score >= 60
+                    ? AppColors.incomeOf(context)
+                    : AppColors.expenseOf(context),
               ),
             ),
           ),

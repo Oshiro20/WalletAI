@@ -120,6 +120,8 @@ class _RuleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final incomeColor = AppColors.incomeOf(context);
     final format = NumberFormat.currency(symbol: 'S/ ', decimalDigits: 0);
     final total = necessities + wants + savings;
 
@@ -129,7 +131,7 @@ class _RuleCard extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: AppColors.tonalCard(),
+      decoration: AppColors.tonalCardOf(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -138,12 +140,12 @@ class _RuleCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
+                  color: cs.primary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.pie_chart_rounded,
-                  color: AppColors.primarySoft,
+                  color: cs.primary,
                   size: 18,
                 ),
               ),
@@ -154,7 +156,7 @@ class _RuleCard extends StatelessWidget {
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.onSurface,
+                    color: cs.onSurface,
                   ),
                 ),
               ),
@@ -175,7 +177,7 @@ class _RuleCard extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.12),
+                    color: cs.primary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Row(
@@ -186,14 +188,14 @@ class _RuleCard extends StatelessWidget {
                         style: GoogleFonts.manrope(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.primarySoft,
+                          color: cs.primary,
                         ),
                       ),
                       const SizedBox(width: 2),
-                      const Icon(
+                      Icon(
                         Icons.arrow_drop_down,
                         size: 16,
-                        color: AppColors.primarySoft,
+                        color: cs.primary,
                       ),
                     ],
                   ),
@@ -219,7 +221,7 @@ class _RuleCard extends StatelessWidget {
                   ),
                   Expanded(
                     flex: savingsPercent.round().clamp(1, 100),
-                    child: Container(color: AppColors.income),
+                    child: Container(color: incomeColor),
                   ),
                 ],
               ),
@@ -250,7 +252,7 @@ class _RuleCard extends StatelessWidget {
             ideal: preset.savingsPct.toDouble(),
             actual: savingsPercent,
             amount: format.format(savings),
-            color: AppColors.income,
+            color: incomeColor,
             isSavings: true,
           ),
         ],
@@ -278,6 +280,7 @@ class _RuleItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final isWarning = isSavings ? actual < ideal : actual > ideal;
 
     return Row(
@@ -293,7 +296,7 @@ class _RuleItem extends StatelessWidget {
             label,
             style: GoogleFonts.manrope(
               fontSize: 13,
-              color: AppColors.onSurfaceVariant,
+              color: cs.onSurfaceVariant,
               fontWeight: FontWeight.w500,
             ),
             maxLines: 1,
@@ -305,14 +308,14 @@ class _RuleItem extends StatelessWidget {
           style: GoogleFonts.plusJakartaSans(
             fontSize: 14,
             fontWeight: FontWeight.w700,
-            color: isWarning ? AppColors.expense : AppColors.onSurface,
+            color: isWarning ? AppColors.expenseOf(context) : cs.onSurface,
           ),
         ),
         Text(
           ' / ${ideal.toStringAsFixed(0)}%',
           style: GoogleFonts.manrope(
             fontSize: 12,
-            color: AppColors.onSurfaceVariant,
+            color: cs.onSurfaceVariant,
           ),
         ),
         const SizedBox(width: 8),
@@ -324,7 +327,7 @@ class _RuleItem extends StatelessWidget {
             style: GoogleFonts.plusJakartaSans(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.onSurface,
+              color: cs.onSurface,
             ),
           ),
         ),

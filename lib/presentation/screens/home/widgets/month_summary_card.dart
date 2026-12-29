@@ -20,6 +20,7 @@ class MonthSummaryCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
     final currencyFormat = NumberFormat.currency(
       symbol: 'S/ ',
       decimalDigits: 0,
@@ -40,7 +41,7 @@ class MonthSummaryCard extends ConsumerWidget {
             style: GoogleFonts.plusJakartaSans(
               fontSize: 16,
               fontWeight: FontWeight.w600,
-              color: AppColors.onSurface,
+              color: cs.onSurface,
             ),
           ),
         ),
@@ -52,7 +53,7 @@ class MonthSummaryCard extends ConsumerWidget {
                 valueAsync: incomeAsync,
                 trendAsync: prevIncomeAsync,
                 format: currencyFormat,
-                color: AppColors.income,
+                color: AppColors.incomeOf(context),
                 icon: Icons.arrow_downward_rounded,
                 trendIsGood: true,
               ),
@@ -64,7 +65,7 @@ class MonthSummaryCard extends ConsumerWidget {
                 valueAsync: expensesAsync,
                 trendAsync: prevExpensesAsync,
                 format: currencyFormat,
-                color: AppColors.expense,
+                color: AppColors.expenseOf(context),
                 icon: Icons.arrow_upward_rounded,
                 trendIsGood: false,
               ),
@@ -75,7 +76,7 @@ class MonthSummaryCard extends ConsumerWidget {
                 label: 'Balance',
                 valueAsync: balanceAsync,
                 format: currencyFormat,
-                color: AppColors.primary,
+                color: cs.primary,
                 icon: Icons.account_balance_rounded,
                 isBold: true,
               ),
@@ -110,12 +111,17 @@ class _StatMiniCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final incomeColor = AppColors.incomeOf(context);
+    final expenseColor = AppColors.expenseOf(context);
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.1), width: 1),
+      decoration: AppColors.tonalCardOf(context).copyWith(
+        border: Border.all(
+          color: color.withValues(alpha: isLight ? 0.25 : 0.14),
+          width: 1,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,14 +146,14 @@ class _StatMiniCard extends StatelessWidget {
                           ((currValue - prevValue) / prevValue * 100);
                       final isPositive = change >= 0;
                       final isGood = trendIsGood ? isPositive : !isPositive;
+                      final trendColor = isGood ? incomeColor : expenseColor;
                       return Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 6,
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: (isGood ? AppColors.income : AppColors.expense)
-                              .withValues(alpha: 0.12),
+                          color: trendColor.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Row(
@@ -157,9 +163,7 @@ class _StatMiniCard extends StatelessWidget {
                               isPositive
                                   ? Icons.arrow_upward_rounded
                                   : Icons.arrow_downward_rounded,
-                              color: isGood
-                                  ? AppColors.income
-                                  : AppColors.expense,
+                              color: trendColor,
                               size: 12,
                             ),
                             const SizedBox(width: 2),
@@ -168,9 +172,7 @@ class _StatMiniCard extends StatelessWidget {
                               style: GoogleFonts.manrope(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
-                                color: isGood
-                                    ? AppColors.income
-                                    : AppColors.expense,
+                                color: trendColor,
                               ),
                             ),
                           ],
@@ -191,7 +193,7 @@ class _StatMiniCard extends StatelessWidget {
             label,
             style: GoogleFonts.manrope(
               fontSize: 11,
-              color: AppColors.onSurfaceVariant,
+              color: cs.onSurfaceVariant,
               fontWeight: FontWeight.w500,
             ),
           ),
@@ -205,7 +207,7 @@ class _StatMiniCard extends StatelessWidget {
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 16,
                   fontWeight: isBold ? FontWeight.w800 : FontWeight.w700,
-                  color: isBold ? color : AppColors.onSurface,
+                  color: isBold ? color : cs.onSurface,
                 ),
               ),
             ),
@@ -219,7 +221,7 @@ class _StatMiniCard extends StatelessWidget {
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
-                color: AppColors.onSurfaceVariant,
+                color: cs.onSurfaceVariant,
               ),
             ),
           ),

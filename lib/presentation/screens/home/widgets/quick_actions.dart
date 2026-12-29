@@ -9,6 +9,7 @@ class QuickActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -19,7 +20,7 @@ class QuickActions extends StatelessWidget {
             style: GoogleFonts.plusJakartaSans(
               fontSize: 16,
               fontWeight: FontWeight.w600,
-              color: Theme.of(context).colorScheme.onSurface,
+              color: cs.onSurface,
             ),
           ),
         ),
@@ -32,7 +33,7 @@ class QuickActions extends StatelessWidget {
               _QuickActionChip(
                 icon: Icons.remove_circle_outline_rounded,
                 label: 'Gasto',
-                color: AppColors.expense,
+                color: AppColors.expenseOf(context),
                 onTap: () {
                   context.push(
                     Uri(
@@ -45,7 +46,7 @@ class QuickActions extends StatelessWidget {
               _QuickActionChip(
                 icon: Icons.add_circle_outline_rounded,
                 label: 'Ingreso',
-                color: AppColors.income,
+                color: AppColors.incomeOf(context),
                 onTap: () {
                   context.push(
                     Uri(
@@ -58,7 +59,7 @@ class QuickActions extends StatelessWidget {
               _QuickActionChip(
                 icon: Icons.swap_horiz_rounded,
                 label: 'Transferir',
-                color: AppColors.transfer,
+                color: AppColors.transferOf(context),
                 onTap: () {
                   context.push(
                     Uri(
@@ -77,25 +78,25 @@ class QuickActions extends StatelessWidget {
               _QuickActionChip(
                 icon: Icons.bar_chart_rounded,
                 label: 'Estadísticas',
-                color: AppColors.primaryLight,
+                color: cs.primary,
                 onTap: () => context.push('/statistics'),
               ),
               _QuickActionChip(
                 icon: Icons.flag_rounded,
                 label: 'Meta',
-                color: AppColors.income,
+                color: AppColors.incomeOf(context),
                 onTap: () => context.push('/savings'),
               ),
               _QuickActionChip(
                 icon: Icons.savings_rounded,
                 label: 'Presupuesto',
-                color: AppColors.warning,
+                color: AppColors.warningOf(context),
                 onTap: () => context.push('/budgets'),
               ),
               _QuickActionChip(
                 icon: Icons.account_balance_wallet_rounded,
                 label: 'Cuentas',
-                color: AppColors.primarySoft,
+                color: cs.secondary,
                 onTap: () => context.push('/accounts'),
               ),
             ],

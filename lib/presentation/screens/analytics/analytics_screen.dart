@@ -272,7 +272,7 @@ class _PeriodSummary extends StatelessWidget {
                   child: _SummaryStat(
                     label: 'Ingresos',
                     amount: income,
-                    color: AppColors.income,
+                    color: AppColors.incomeOf(context),
                     icon: Icons.arrow_downward_rounded,
                     change: incChange,
                     changePositive: incChange > 0,
@@ -287,7 +287,7 @@ class _PeriodSummary extends StatelessWidget {
                   child: _SummaryStat(
                     label: 'Gastos',
                     amount: expense,
-                    color: AppColors.expense,
+                    color: AppColors.expenseOf(context),
                     icon: Icons.arrow_upward_rounded,
                     change: expChange,
                     changePositive: expChange < 0,
@@ -302,7 +302,9 @@ class _PeriodSummary extends StatelessWidget {
                   child: _SummaryStat(
                     label: 'Balance',
                     amount: balance,
-                    color: balance >= 0 ? AppColors.income : AppColors.expense,
+                    color: balance >= 0
+                        ? AppColors.incomeOf(context)
+                        : AppColors.expenseOf(context),
                     icon: Icons.account_balance_rounded,
                     isBold: true,
                   ),
@@ -373,7 +375,9 @@ class _SummaryStat extends StatelessWidget {
                 changePositive
                     ? Icons.trending_up_rounded
                     : Icons.trending_down_rounded,
-                color: changePositive ? AppColors.income : AppColors.expense,
+                color: changePositive
+                    ? AppColors.incomeOf(context)
+                    : AppColors.expenseOf(context),
                 size: 10,
               ),
               const SizedBox(width: 2),
@@ -382,7 +386,9 @@ class _SummaryStat extends StatelessWidget {
                 style: GoogleFonts.manrope(
                   fontSize: 9,
                   fontWeight: FontWeight.w700,
-                  color: changePositive ? AppColors.income : AppColors.expense,
+                  color: changePositive
+                      ? AppColors.incomeOf(context)
+                      : AppColors.expenseOf(context),
                 ),
               ),
             ],

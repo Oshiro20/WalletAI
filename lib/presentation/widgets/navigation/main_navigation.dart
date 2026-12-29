@@ -63,6 +63,7 @@ class _MainNavigationState extends State<MainNavigation> {
               activeTravelAsync.when(
                 data: (travel) {
                   if (travel == null) return const SizedBox.shrink();
+                  final cs = Theme.of(context).colorScheme;
                   return Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
@@ -70,10 +71,10 @@ class _MainNavigationState extends State<MainNavigation> {
                       horizontal: 16,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.1),
+                      color: cs.primary.withValues(alpha: 0.1),
                       border: Border(
                         bottom: BorderSide(
-                          color: AppColors.primary.withValues(alpha: 0.2),
+                          color: cs.primary.withValues(alpha: 0.25),
                           width: 0.5,
                         ),
                       ),
@@ -83,9 +84,9 @@ class _MainNavigationState extends State<MainNavigation> {
                       children: [
                         Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.flight_takeoff,
-                              color: AppColors.primarySoft,
+                              color: cs.primary,
                               size: 20,
                             ),
                             const SizedBox(width: 8),
@@ -93,7 +94,7 @@ class _MainNavigationState extends State<MainNavigation> {
                               'Viaje: ${travel.name}',
                               style: GoogleFonts.manrope(
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.onSurface,
+                                color: cs.onSurface,
                                 fontSize: 13,
                               ),
                             ),
@@ -109,7 +110,7 @@ class _MainNavigationState extends State<MainNavigation> {
                           child: Text(
                             'Administrar',
                             style: GoogleFonts.manrope(
-                              color: AppColors.primarySoft,
+                              color: cs.primary,
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                             ),

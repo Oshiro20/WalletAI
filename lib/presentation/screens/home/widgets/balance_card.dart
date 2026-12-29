@@ -18,6 +18,12 @@ class BalanceCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final onCard = isLight ? cs.onPrimary : Colors.white;
+    final onCardMuted = isLight
+        ? cs.onPrimary.withValues(alpha: 0.85)
+        : AppColors.onSurfaceVariant;
     final currencyFormat = NumberFormat.currency(
       symbol: 'S/ ',
       decimalDigits: 2,
@@ -27,11 +33,23 @@ class BalanceCard extends ConsumerWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(24),
-      decoration: AppColors.glassCard(
-        color: AppColors.surfaceBright,
-        opacity: 0.7,
-        borderRadius: 24,
-      ),
+      decoration: isLight
+          ? BoxDecoration(
+              gradient: AppColors.primaryGradientOf(context),
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: cs.primary.withValues(alpha: 0.28),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            )
+          : AppColors.glassCard(
+              color: AppColors.surfaceBright,
+              opacity: 0.7,
+              borderRadius: 24,
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -41,12 +59,14 @@ class BalanceCard extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.15),
+                  color: isLight
+                      ? onCard.withValues(alpha: 0.18)
+                      : AppColors.primary.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.account_balance_wallet_rounded,
-                  color: AppColors.primarySoft,
+                  color: isLight ? onCard : AppColors.primarySoft,
                   size: 22,
                 ),
               ),
@@ -56,7 +76,7 @@ class BalanceCard extends ConsumerWidget {
                 style: GoogleFonts.manrope(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.onSurfaceVariant,
+                  color: onCardMuted,
                   letterSpacing: 0.5,
                 ),
               ),
@@ -64,7 +84,7 @@ class BalanceCard extends ConsumerWidget {
               // Eye icon for hide/show balance (future)
               Icon(
                 Icons.visibility_outlined,
-                color: AppColors.onSurfaceVariant.withValues(alpha: 0.5),
+                color: onCardMuted.withValues(alpha: 0.7),
                 size: 20,
               ),
             ],
@@ -77,7 +97,7 @@ class BalanceCard extends ConsumerWidget {
             style: GoogleFonts.plusJakartaSans(
               fontSize: 36,
               fontWeight: FontWeight.w800,
-              color: Colors.white,
+              color: onCard,
               letterSpacing: -0.5,
             ),
           ),
@@ -111,7 +131,11 @@ class BalanceCard extends ConsumerWidget {
                         children: [
                           Expanded(
                             flex: (assetsPercent * 100).round().clamp(1, 99),
-                            child: Container(color: AppColors.income),
+                            child: Container(
+                              color: isLight
+                                  ? const Color(0xFF6EE7B7)
+                                  : AppColors.income,
+                            ),
                           ),
                           Expanded(
                             flex: ((1 - assetsPercent) * 100).round().clamp(
@@ -119,7 +143,9 @@ class BalanceCard extends ConsumerWidget {
                               99,
                             ),
                             child: Container(
-                              color: AppColors.expense.withValues(alpha: 0.7),
+                              color: isLight
+                                  ? const Color(0xFFFCA5A5)
+                                  : AppColors.expense.withValues(alpha: 0.7),
                             ),
                           ),
                         ],
@@ -134,14 +160,22 @@ class BalanceCard extends ConsumerWidget {
                       _BreakdownItem(
                         label: 'Activos',
                         amount: currencyFormat.format(assets),
-                        color: AppColors.income,
+                        color: isLight
+                            ? const Color(0xFF6EE7B7)
+                            : AppColors.income,
+                        textColor: onCard,
+                        labelColor: onCardMuted,
                         icon: Icons.trending_up_rounded,
                       ),
                       const Spacer(),
                       _BreakdownItem(
                         label: 'Pasivos',
                         amount: currencyFormat.format(liabilities),
-                        color: AppColors.expense,
+                        color: isLight
+                            ? const Color(0xFFFCA5A5)
+                            : AppColors.expense,
+                        textColor: onCard,
+                        labelColor: onCardMuted,
                         icon: Icons.trending_down_rounded,
                         alignEnd: true,
                       ),
@@ -150,7 +184,7 @@ class BalanceCard extends ConsumerWidget {
                 ],
               );
             },
-            loading: () => const SizedBox(
+            loading: () => SizedBox(
               height: 40,
               child: Center(
                 child: SizedBox(
@@ -158,7 +192,7 @@ class BalanceCard extends ConsumerWidget {
                   height: 20,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: AppColors.primarySoft,
+                    color: isLight ? onCard : AppColors.primarySoft,
                   ),
                 ),
               ),
@@ -175,6 +209,8 @@ class _BreakdownItem extends StatelessWidget {
   final String label;
   final String amount;
   final Color color;
+  final Color textColor;
+  final Color labelColor;
   final IconData icon;
   final bool alignEnd;
 
@@ -182,6 +218,8 @@ class _BreakdownItem extends StatelessWidget {
     required this.label,
     required this.amount,
     required this.color,
+    required this.textColor,
+    required this.labelColor,
     required this.icon,
     this.alignEnd = false,
   });
@@ -194,7 +232,7 @@ class _BreakdownItem extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.15),
+            color: color.withValues(alpha: 0.2),
             borderRadius: BorderRadius.circular(6),
           ),
           child: Icon(icon, color: color, size: 14),
@@ -209,7 +247,7 @@ class _BreakdownItem extends StatelessWidget {
               label,
               style: GoogleFonts.manrope(
                 fontSize: 11,
-                color: AppColors.onSurfaceVariant,
+                color: labelColor,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -217,7 +255,7 @@ class _BreakdownItem extends StatelessWidget {
               amount,
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 14,
-                color: Colors.white,
+                color: textColor,
                 fontWeight: FontWeight.w700,
               ),
             ),

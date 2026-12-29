@@ -136,6 +136,27 @@ class AppColors {
     );
   }
 
+  /// Colores semánticos accesibles (WCAG AA ≥ 5:1 en modo claro).
+  static Color incomeOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.light
+      ? const Color(0xFF047857)
+      : income;
+
+  static Color expenseOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.light
+      ? const Color(0xFFB91C1C)
+      : expense;
+
+  static Color warningOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.light
+      ? const Color(0xFFB45309)
+      : warning;
+
+  static Color transferOf(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.light
+      ? const Color(0xFF1D4ED8)
+      : transfer;
+
   // Legacy aliases
   static const Color secondary = income;
   static const Color secondaryDark = Color(0xFF059669);
