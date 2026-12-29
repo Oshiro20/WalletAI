@@ -10,11 +10,16 @@ on:
         description: 'Versión a notificar por FCM (ej. v1.8.4)'
         required: true
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-and-release:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: WALLETAI
+    timeout-minutes: 30
     permissions:
       contents: write
 
@@ -40,6 +45,9 @@ jobs:
 
       - name: Flutter pub get
         run: flutter pub get
+
+      - name: Run unit tests
+        run: flutter test
 
       # ── Firma oficial persistente (obligatoria; sin fallback a debug) ────
       - name: Setup Android Release Keystore
@@ -113,7 +121,7 @@ jobs:
             echo "Sin FCM_SERVICE_ACCOUNT_JSON o VERSION: omitiendo push instantáneo."
             exit 0
           fi
-          pip install -q google-auth requests
+          pip install -q google-auth==2.38.0 requests==2.32.3
           python3 - <<'PY'
           import json, os, requests
           from google.oauth2 import service_account
@@ -166,7 +174,7 @@ jobs:
             echo "Sin FCM_SERVICE_ACCOUNT_JSON o VERSION."
             exit 1
           fi
-          pip install -q google-auth requests
+          pip install -q google-auth==2.38.0 requests==2.32.3
           python3 - <<'PY'
           import json, os, requests
           from google.oauth2 import service_account

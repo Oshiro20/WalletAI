@@ -75,11 +75,13 @@ class EcosystemSyncService {
     required GoRouter router,
     VoidCallback? onSynced,
   }) async {
-    debugPrint('[EcosystemSync] Deep link recibido: $uri');
+    debugPrint('[EcosystemSync] Deep link recibido: ${uri.scheme}://${uri.host}');
     final params = uri.queryParameters;
 
     final projectId = params['projectId'];
-    if (projectId != null && projectId.isNotEmpty) {
+    if (projectId != null &&
+        projectId.isNotEmpty &&
+        RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(projectId)) {
       await MyLifeOSIntegrationService.setMyLifeOSProjectId(projectId);
     }
 

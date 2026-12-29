@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -161,6 +162,42 @@ void main() {
       expect(prefs.getString('cloud_auth_token'), equals('new_device_token'));
     },
   );
+
+  test('paquete cifrado V3 rechaza manipulación de 1 byte (HMAC)', () async {
+    final dbFile = File(p.join(tempDir.path, 'finanzas.db'));
+    final sourceDb = AppDatabase.forTesting(NativeDatabase(dbFile));
+    final now = DateTime.now();
+    await sourceDb.accountsDao.createAccount(
+      AccountsCompanion.insert(
+        id: 'acc_hmac',
+        name: 'Cuenta HMAC',
+        type: 'cash',
+        balance: const drift.Value(100.0),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final pkg = await BackupPackageService.buildPackage(
+      activeDb: sourceDb,
+      password: 'PasswordSegura123',
+    );
+    await sourceDb.close();
+
+    // Debe comenzar con WALLETAI_ENC_V3
+    expect(
+      String.fromCharCodes(pkg.bytes.sublist(0, kEncMagicV3.length)),
+      equals(kEncMagicV3),
+    );
+
+    // Manipular 1 byte del ciphertext debe fallar por HMAC
+    final tampered = List<int>.from(pkg.bytes);
+    tampered[kEncMagicV3.length + 34] ^= 0xFF;
+    final res = await BackupPackageService.restoreFromBytes(
+      Uint8List.fromList(tampered),
+      password: 'PasswordSegura123',
+    );
+    expect(res.success, isFalse);
+  });
 
   test('GroqService.loadHistory limita a 20 mensajes válidos', () {
     final groq = GroqService();

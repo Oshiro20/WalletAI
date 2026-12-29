@@ -552,7 +552,13 @@ async function consumeAiQuota(userId, isMedia, username = '') {
 
 async function consumeTikTokQuota(userId, username = '') {
     if (!(await ensureCloudSchema())) {
-        return { allowed: true };
+        if (isUnlimitedAiUser(username)) {
+            return { allowed: true, unlimited: true };
+        }
+        return {
+            allowed: false,
+            message: 'Cuota de importación temporalmente no disponible. Intenta en unos minutos.',
+        };
     }
     const pool = getPool();
     if (isUnlimitedAiUser(username)) {
@@ -2482,7 +2488,7 @@ app.get('/api/ecosystem/pending-transactions', requireAuth, ecosystemLimiter, as
     }
 });
 
-app.post('/api/ecosystem/pending-transactions/:id/ack', requireAuth, async (req, res) => {
+app.post('/api/ecosystem/pending-transactions/:id/ack', requireAuth, ecosystemLimiter, async (req, res) => {
     try {
         if (!(await ensureCloudSchema())) {
             return res.status(503).json({
@@ -2591,6 +2597,12 @@ app.post(
                         message: 'El respaldo de MyLifeOS supera el límite máximo de 15 MB.',
                     });
                 }
+                if (!getRemoteConfig().cloudPhotosEnabled && rawZip.includes(Buffer.from('photos/'))) {
+                    return res.status(403).json({
+                        error: 'CLOUD_PHOTOS_DISABLED',
+                        message: 'El respaldo de fotos en la nube está desactivado en la beta.',
+                    });
+                }
                 payloadBase64 = rawZip.toString('base64');
             } else {
                 const body = req.body || {};
@@ -2614,6 +2626,12 @@ app.post(
                     return res.status(413).json({
                         error: 'PAYLOAD_TOO_LARGE',
                         message: 'El respaldo de MyLifeOS supera el límite máximo de 15 MB.',
+                    });
+                }
+                if (!getRemoteConfig().cloudPhotosEnabled && decodedBuf.includes(Buffer.from('photos/'))) {
+                    return res.status(403).json({
+                        error: 'CLOUD_PHOTOS_DISABLED',
+                        message: 'El respaldo de fotos en la nube está desactivado en la beta.',
                     });
                 }
                 payloadBase64 = decodedBuf.toString('base64');
@@ -2754,6 +2772,11 @@ const server = app.listen(PORT, () => {
 
 process.on('unhandledRejection', (reason) => {
     console.error('[PROCESS] unhandledRejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+    console.error('[PROCESS] uncaughtException:', err);
+    gracefulShutdown('uncaughtException');
 });
 
 let shuttingDown = false;

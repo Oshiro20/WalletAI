@@ -139,6 +139,7 @@ class CloudOperationResult {
 /// Servicio de Cuenta en la Nube (Usuario/Contraseña) + Bóveda Unificada en Backend.
 class CloudAccountService {
   static const _tokenKey = 'cloud_auth_token';
+  static const _e2ePassKey = 'walletai_cloud_e2e_pass_v1';
   static const _usernameKey = 'cloud_auth_username';
   static const _displayNameKey = 'cloud_auth_display_name';
   static const _emailKey = 'cloud_auth_email';
@@ -229,9 +230,24 @@ class CloudAccountService {
     );
   }
 
+  static Future<void> _saveE2ePassword(String password) async {
+    try {
+      await _secureStorage.write(key: _e2ePassKey, value: password);
+    } catch (_) {}
+  }
+
+  static Future<String?> _readE2ePassword() async {
+    try {
+      final value = await _secureStorage.read(key: _e2ePassKey);
+      if (value != null && value.isNotEmpty) return value;
+    } catch (_) {}
+    return null;
+  }
+
   static Future<void> signOut() async {
     try {
       await _secureStorage.delete(key: _tokenKey);
+      await _secureStorage.delete(key: _e2ePassKey);
     } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
@@ -306,6 +322,7 @@ class CloudAccountService {
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final prefs = await SharedPreferences.getInstance();
         await _saveToken(body['token'] as String);
+        await _saveE2ePassword(password);
         final userMap = body['user'] as Map<String, dynamic>?;
         await _saveUserProfile(prefs, userMap);
         final latest = CloudBackupMetadata.fromJson(
@@ -462,6 +479,7 @@ class CloudAccountService {
       final body = jsonDecode(utf8.decode(response.bodyBytes))
           as Map<String, dynamic>;
       if (response.statusCode == 200) {
+        await _saveE2ePassword(newPassword);
         return (
           success: true,
           message: (body['message'] ?? 'Contraseña actualizada.').toString(),
@@ -544,6 +562,7 @@ class CloudAccountService {
       final body = jsonDecode(utf8.decode(response.bodyBytes))
           as Map<String, dynamic>;
       if (response.statusCode == 200) {
+        await _saveE2ePassword(newPassword);
         return (
           success: true,
           message: (body['message'] ?? 'Contraseña restablecida.').toString(),
@@ -698,8 +717,10 @@ class CloudAccountService {
     }
 
     try {
+      final e2ePassword = await _readE2ePassword();
       final package = await BackupPackageService.buildPackage(
         activeDb: activeDb,
+        password: e2ePassword,
       );
       if (package.bytes.length > _maxWalletBackupBytes) {
         return const CloudOperationResult(
@@ -847,8 +868,10 @@ class CloudAccountService {
         );
       }
 
+      final e2ePassword = await _readE2ePassword();
       final restoreRes = await BackupPackageService.restoreFromBytes(
         bytes,
+        password: e2ePassword,
         ref: ref,
       );
       if (restoreRes.success) {

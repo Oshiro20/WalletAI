@@ -16,7 +16,10 @@ import '../database/drift_database.dart';
 const String kDbFileName = 'finanzas.db';
 const String kPkgFormatV2 = 'WALLETAI_PKG_V2';
 const String kEncMagicV1 = 'WALLETAI_ENC_V1'; // 15 bytes (legacy SQLite)
-const String kEncMagicV2 = 'WALLETAI_ENC_V2'; // 15 bytes (unified package)
+const String kEncMagicV2 = 'WALLETAI_ENC_V2'; // 15 bytes (legacy SHA-256 + AES-CBC)
+const String kEncMagicV3 = 'WALLETAI_ENC_V3'; // 15 bytes (PBKDF2 + AES-CBC + HMAC-SHA256)
+const int _kPbkdf2Iterations = 100000;
+const int _kMaxDecompressedBytes = 60 * 1024 * 1024; // 60 MB anti zip/gzip bomb
 
 const _localOnlyPrefsPrefixes = <String>[
   'walletai_local_',
@@ -213,17 +216,94 @@ class BackupPackageService {
     return enc.Key(Uint8List.fromList(hash.bytes));
   }
 
+  static Uint8List _pbkdf2HmacSha256(
+    String password,
+    Uint8List salt,
+    int iterations,
+    int dkLen,
+  ) {
+    final hmac = Hmac(sha256, utf8.encode(password));
+    const hLen = 32;
+    final numBlocks = (dkLen + hLen - 1) ~/ hLen;
+    final out = Uint8List(numBlocks * hLen);
+    final blockInput = Uint8List(salt.length + 4)
+      ..setRange(0, salt.length, salt);
+
+    for (var block = 1; block <= numBlocks; block++) {
+      blockInput[salt.length] = (block >> 24) & 0xff;
+      blockInput[salt.length + 1] = (block >> 16) & 0xff;
+      blockInput[salt.length + 2] = (block >> 8) & 0xff;
+      blockInput[salt.length + 3] = block & 0xff;
+
+      var u = Uint8List.fromList(hmac.convert(blockInput).bytes);
+      final t = Uint8List.fromList(u);
+      for (var i = 1; i < iterations; i++) {
+        u = Uint8List.fromList(hmac.convert(u).bytes);
+        for (var j = 0; j < hLen; j++) {
+          t[j] ^= u[j];
+        }
+      }
+      out.setRange((block - 1) * hLen, block * hLen, t);
+    }
+    return Uint8List.sublistView(out, 0, dkLen);
+  }
+
+  static bool _constantTimeEquals(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a[i] ^ b[i];
+    }
+    return diff == 0;
+  }
+
+  static Uint8List _safeGzipDecode(List<int> input) {
+    final decoded = gzip.decode(input);
+    if (decoded.length > _kMaxDecompressedBytes) {
+      throw const FormatException(
+        'El respaldo descomprimido excede el límite seguro de 60 MB.',
+      );
+    }
+    return Uint8List.fromList(decoded);
+  }
+
+  /// Cifra bytes con formato V3 (Encrypt-then-MAC: PBKDF2-HMAC-SHA256 100k +
+  /// AES-256-CBC + HMAC-SHA256). Estructura:
+  /// `[magic 15B][salt 16B][iv 16B][cipher NB][hmac 32B]`.
   static Uint8List encryptBytesWithMagic(
     Uint8List plainBytes,
     String password, {
-    String magic = kEncMagicV2,
+    String magic = kEncMagicV3,
   }) {
+    final header = Uint8List.fromList(magic.codeUnits);
+    if (magic == kEncMagicV3) {
+      final salt = enc.IV.fromSecureRandom(16).bytes;
+      final iv = enc.IV.fromSecureRandom(16);
+      final derived = _pbkdf2HmacSha256(password, salt, _kPbkdf2Iterations, 64);
+      final encKey = enc.Key(Uint8List.sublistView(derived, 0, 32));
+      final macKey = Uint8List.sublistView(derived, 32, 64);
+      final encrypter = enc.Encrypter(enc.AES(encKey, mode: enc.AESMode.cbc));
+      final encrypted = encrypter.encryptBytes(plainBytes, iv: iv);
+
+      final bodyLen = header.length + 16 + 16 + encrypted.bytes.length;
+      final body = Uint8List(bodyLen)
+        ..setRange(0, header.length, header)
+        ..setRange(header.length, header.length + 16, salt)
+        ..setRange(header.length + 16, header.length + 32, iv.bytes)
+        ..setRange(header.length + 32, bodyLen, encrypted.bytes);
+
+      final tag = Uint8List.fromList(Hmac(sha256, macKey).convert(body).bytes);
+      return Uint8List(bodyLen + 32)
+        ..setRange(0, bodyLen, body)
+        ..setRange(bodyLen, bodyLen + 32, tag);
+    }
+
+    // Ruta legado V1/V2
     final iv = enc.IV.fromSecureRandom(16);
     final key = _deriveKey(password, iv.bytes);
     final encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
     final encrypted = encrypter.encryptBytes(plainBytes, iv: iv);
 
-    final header = Uint8List.fromList(magic.codeUnits);
     return Uint8List(header.length + iv.bytes.length + encrypted.bytes.length)
       ..setRange(0, header.length, header)
       ..setRange(header.length, header.length + 16, iv.bytes)
@@ -235,6 +315,45 @@ class BackupPackageService {
   }
 
   static Uint8List decryptBytesWithMagic(Uint8List raw, String password) {
+    final magic = raw.length >= kEncMagicV3.length
+        ? String.fromCharCodes(raw.sublist(0, kEncMagicV3.length))
+        : '';
+
+    if (magic == kEncMagicV3) {
+      final minLen = kEncMagicV3.length + 16 + 16 + 16 + 32;
+      if (raw.length < minLen) {
+        throw const FormatException('Archivo cifrado V3 truncado o inválido.');
+      }
+      final bodyEnd = raw.length - 32;
+      final body = Uint8List.sublistView(raw, 0, bodyEnd);
+      final expectedTag = Uint8List.sublistView(raw, bodyEnd);
+      final salt = Uint8List.fromList(
+        raw.sublist(kEncMagicV3.length, kEncMagicV3.length + 16),
+      );
+      final ivBytes = Uint8List.fromList(
+        raw.sublist(kEncMagicV3.length + 16, kEncMagicV3.length + 32),
+      );
+      final cipherBytes = Uint8List.fromList(
+        raw.sublist(kEncMagicV3.length + 32, bodyEnd),
+      );
+
+      final derived = _pbkdf2HmacSha256(password, salt, _kPbkdf2Iterations, 64);
+      final encKey = enc.Key(Uint8List.sublistView(derived, 0, 32));
+      final macKey = Uint8List.sublistView(derived, 32, 64);
+      final actualTag = Hmac(sha256, macKey).convert(body).bytes;
+      if (!_constantTimeEquals(actualTag, expectedTag)) {
+        throw const FormatException(
+          'Contraseña incorrecta o integridad del archivo comprometida.',
+        );
+      }
+
+      final encrypter = enc.Encrypter(enc.AES(encKey, mode: enc.AESMode.cbc));
+      return Uint8List.fromList(
+        encrypter.decryptBytes(enc.Encrypted(cipherBytes), iv: enc.IV(ivBytes)),
+      );
+    }
+
+    // Ruta retrocompatible V1/V2
     final ivBytes = Uint8List.fromList(
       raw.sublist(kEncMagicV2.length, kEncMagicV2.length + 16),
     );
@@ -416,7 +535,7 @@ class BackupPackageService {
     );
 
     final finalBytes = (password != null && password.isNotEmpty)
-        ? encryptBytesWithMagic(compressedPkg, password, magic: kEncMagicV2)
+        ? encryptBytesWithMagic(compressedPkg, password, magic: kEncMagicV3)
         : compressedPkg;
 
     final checksum = sha256.convert(finalBytes).toString();
@@ -453,7 +572,9 @@ class BackupPackageService {
           ? String.fromCharCodes(rawBytes.sublist(0, kEncMagicV2.length))
           : '';
 
-      if (header == kEncMagicV2 || header == kEncMagicV1) {
+      if (header == kEncMagicV3 ||
+          header == kEncMagicV2 ||
+          header == kEncMagicV1) {
         if (password == null || password.isEmpty) {
           return const BackupPackageResult(
             success: false,
@@ -472,7 +593,7 @@ class BackupPackageService {
       }
 
       if (_isGzip(workingBytes)) {
-        workingBytes = Uint8List.fromList(gzip.decode(workingBytes));
+        workingBytes = _safeGzipDecode(workingBytes);
       }
 
       Uint8List sqliteBytes;
@@ -489,7 +610,7 @@ class BackupPackageService {
           );
         }
         final dbCompressed = base64Decode(decoded['dbGzipBase64'] as String);
-        sqliteBytes = Uint8List.fromList(gzip.decode(dbCompressed));
+        sqliteBytes = _safeGzipDecode(dbCompressed);
         if (!isValidSqliteBytes(sqliteBytes)) {
           return const BackupPackageResult(
             success: false,
