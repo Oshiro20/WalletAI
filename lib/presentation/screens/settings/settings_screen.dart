@@ -18,7 +18,49 @@ class SettingsScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Ajustes')),
       body: ListView(
         children: [
-          _buildSectionHeader(context, 'General'),
+          // 1. Preferencias (uso frecuente)
+          _buildSectionHeader(context, 'Preferencias'),
+          ListTile(
+            leading: const Icon(Icons.palette_outlined),
+            title: const Text('Apariencia'),
+            subtitle: const Text('Modo oscuro y color de acento'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/theme'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.notifications_outlined),
+            title: const Text('Notificaciones'),
+            subtitle: const Text('Recordatorio diario y alertas'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/notifications'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.dashboard_customize_outlined),
+            title: const Text('Personalizar Dashboard'),
+            subtitle: const Text('Ordena y oculta los widgets del inicio'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/dashboard/customize'),
+          ),
+          const Divider(),
+          // 2. Cuenta y respaldo
+          _buildSectionHeader(context, 'Cuenta y respaldo'),
+          ListTile(
+            leading: const Icon(Icons.cloud_done_outlined),
+            title: const Text('Copias de Seguridad'),
+            subtitle: const Text('Local, Google Drive y nube cifrada'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/backup'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.link),
+            title: const Text('Integración MyLifeOS'),
+            subtitle: const Text('Conecta con tu app personal'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/mylifeos'),
+          ),
+          const Divider(),
+          // 3. Organización
+          _buildSectionHeader(context, 'Organización'),
           ListTile(
             leading: const Icon(Icons.category_outlined),
             title: const Text('Categorías'),
@@ -38,7 +80,8 @@ class SettingsScreen extends ConsumerWidget {
             },
           ),
           const Divider(),
-          _buildSectionHeader(context, '💡 Asesor Financiero'),
+          // 4. Planificación y utilidades
+          _buildSectionHeader(context, 'Planificación y utilidades'),
           ListTile(
             leading: const Icon(Icons.account_balance_wallet_outlined),
             title: const Text('Presupuestos'),
@@ -54,6 +97,13 @@ class SettingsScreen extends ConsumerWidget {
             onTap: () => context.push('/savings'),
           ),
           ListTile(
+            leading: const Icon(Icons.flight_outlined),
+            title: const Text('Viajes Especiales'),
+            subtitle: const Text('Agrupa gastos con presupuestos separados'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/travels'),
+          ),
+          ListTile(
             leading: const Icon(Icons.picture_as_pdf_outlined),
             title: const Text('Reporte PDF Mensual'),
             subtitle: const Text('Genera y comparte tu resumen financiero'),
@@ -61,41 +111,17 @@ class SettingsScreen extends ConsumerWidget {
             onTap: () => context.push('/reports/pdf'),
           ),
           ListTile(
-            leading: const Icon(Icons.flight_outlined),
-            title: const Text('Viajes Especiales'),
-            subtitle: const Text('Agrupa gastos con presupuestos separados'),
+            leading: const Icon(Icons.currency_exchange),
+            title: const Text('Conversor de Moneda'),
+            subtitle: const Text('Tasas de cambio en tiempo real'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/travels'),
+            onTap: () => context.push('/currency'),
           ),
           const Divider(),
-          _buildSectionHeader(context, 'Datos'),
+          // 5. Datos (Excel)
+          _buildSectionHeader(context, 'Datos (Excel)'),
           ListTile(
-            leading: const Icon(
-              Icons.file_download_outlined,
-            ), // Icono de descarga
-            title: const Text('Descargar Plantilla Excel'),
-            subtitle: const Text('Obtén el formato correcto para importar'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () async {
-              try {
-                final file = await ref
-                    .read(excelServiceProvider)
-                    .generateTemplate();
-                // Usamos Share para "descargar"/enviar el archivo
-                await Share.shareXFiles([
-                  XFile(file.path),
-                ], text: 'Plantilla de Gastos');
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Error al generar plantilla: $e')),
-                  );
-                }
-              }
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.upload_file_outlined), // Icono de subida
+            leading: const Icon(Icons.upload_file_outlined),
             title: const Text('Importar desde Excel'),
             subtitle: const Text('Carga masiva con soporte para subcategorías'),
             trailing: const Icon(Icons.chevron_right),
@@ -139,9 +165,29 @@ class SettingsScreen extends ConsumerWidget {
             },
           ),
           ListTile(
-            leading: const Icon(
-              Icons.file_upload_outlined,
-            ), // Icono de exportar (subir a nube/compartir)
+            leading: const Icon(Icons.file_download_outlined),
+            title: const Text('Descargar Plantilla Excel'),
+            subtitle: const Text('Obtén el formato correcto para importar'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              try {
+                final file = await ref
+                    .read(excelServiceProvider)
+                    .generateTemplate();
+                await Share.shareXFiles([
+                  XFile(file.path),
+                ], text: 'Plantilla de Gastos');
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Error al generar plantilla: $e')),
+                  );
+                }
+              }
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.file_upload_outlined),
             title: const Text('Exportar a Excel'),
             subtitle: const Text('Copia de seguridad de tus datos'),
             trailing: const Icon(Icons.chevron_right),
@@ -162,52 +208,9 @@ class SettingsScreen extends ConsumerWidget {
               }
             },
           ),
-          ListTile(
-            leading: const Icon(Icons.cloud_done_outlined),
-            title: const Text('Copias de Seguridad'),
-            subtitle: const Text('Local, Google Drive y compartir'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/backup'),
-          ),
           const Divider(),
-          _buildSectionHeader(context, 'Herramientas'),
-          ListTile(
-            leading: const Icon(Icons.currency_exchange),
-            title: const Text('Conversor de Moneda'),
-            subtitle: const Text('Tasas de cambio en tiempo real'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/currency'),
-          ),
-          const Divider(),
-          _buildSectionHeader(context, 'Aplicación'),
-          ListTile(
-            leading: const Icon(Icons.dashboard_customize_outlined),
-            title: const Text('Personalizar Dashboard'),
-            subtitle: const Text('Ordena y oculta los widgets del inicio'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/dashboard/customize'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.link),
-            title: const Text('Integración MyLifeOS'),
-            subtitle: const Text('Conecta con tu app personal'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/settings/mylifeos'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.palette_outlined),
-            title: const Text('Apariencia'),
-            subtitle: const Text('Modo oscuro y color de acento'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/settings/theme'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.notifications_outlined),
-            title: const Text('Notificaciones'),
-            subtitle: const Text('Recordatorio diario y alertas'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/settings/notifications'),
-          ),
+          // 6. Ayuda y acerca de
+          _buildSectionHeader(context, 'Ayuda y acerca de'),
           ListTile(
             leading: const Icon(Icons.share_outlined),
             title: const Text('Compartir WalletAI'),
@@ -223,7 +226,7 @@ class SettingsScreen extends ConsumerWidget {
             onTap: () => context.push('/about'),
           ),
           const Divider(),
-          // ZONA DE PELIGRO
+          // 7. Zona de Peligro
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Text(
