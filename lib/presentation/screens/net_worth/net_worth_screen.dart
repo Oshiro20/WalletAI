@@ -94,19 +94,16 @@ class _NetWorthHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.primaryDark, AppColors.primary],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        gradient: AppColors.primaryGradientOf(context),
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.3),
+            color: cs.primary.withValues(alpha: 0.3),
             blurRadius: 24,
             offset: const Offset(0, 8),
           ),
@@ -170,9 +167,10 @@ class _AssetsLiabilitiesBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: AppColors.tonalCard(),
+      decoration: AppColors.tonalCardOf(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -181,12 +179,12 @@ class _AssetsLiabilitiesBar extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
+                  color: cs.primary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.pie_chart_rounded,
-                  color: AppColors.primarySoft,
+                  color: cs.primary,
                   size: 18,
                 ),
               ),
@@ -196,7 +194,7 @@ class _AssetsLiabilitiesBar extends StatelessWidget {
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.onSurface,
+                  color: cs.onSurface,
                 ),
               ),
             ],
@@ -258,6 +256,8 @@ class _FinancialHealthCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final score = netWorth.financialHealthScore;
     final status = netWorth.financialStatus;
     final debtRatio = netWorth.debtToAssetRatio;
@@ -268,12 +268,12 @@ class _FinancialHealthCard extends StatelessWidget {
         gradient: LinearGradient(
           colors: [
             AppColors.income.withValues(alpha: 0.1),
-            AppColors.surfaceContainerHighest,
+            isLight ? cs.surfaceContainerLow : cs.surfaceContainerHighest,
           ],
         ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: AppColors.income.withValues(alpha: 0.2),
+          color: AppColors.income.withValues(alpha: 0.25),
           width: 1,
         ),
       ),
@@ -293,7 +293,7 @@ class _FinancialHealthCard extends StatelessWidget {
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.onSurface,
+                  color: cs.onSurface,
                 ),
               ),
               const Spacer(),
@@ -313,7 +313,7 @@ class _FinancialHealthCard extends StatelessWidget {
             child: LinearProgressIndicator(
               value: score / 100,
               minHeight: 10,
-              backgroundColor: AppColors.surfaceContainer,
+              backgroundColor: cs.surfaceContainerHighest,
               valueColor: AlwaysStoppedAnimation<Color>(
                 score >= 60 ? AppColors.income : AppColors.expense,
               ),
@@ -328,14 +328,14 @@ class _FinancialHealthCard extends StatelessWidget {
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.onSurface,
+                  color: cs.onSurface,
                 ),
               ),
               Text(
                 'Ratio deuda: ${(debtRatio * 100).toStringAsFixed(0)}%',
                 style: GoogleFonts.manrope(
                   fontSize: 12,
-                  color: AppColors.onSurfaceVariant,
+                  color: cs.onSurfaceVariant,
                 ),
               ),
             ],
@@ -360,6 +360,7 @@ class _DistributionItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -375,7 +376,7 @@ class _DistributionItem extends StatelessWidget {
               label,
               style: GoogleFonts.manrope(
                 fontSize: 12,
-                color: AppColors.onSurfaceVariant,
+                color: cs.onSurfaceVariant,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -387,14 +388,14 @@ class _DistributionItem extends StatelessWidget {
           style: GoogleFonts.plusJakartaSans(
             fontSize: 16,
             fontWeight: FontWeight.w700,
-            color: AppColors.onSurface,
+            color: cs.onSurface,
           ),
         ),
         Text(
           '${percent.toStringAsFixed(0)}%',
           style: GoogleFonts.manrope(
             fontSize: 11,
-            color: AppColors.onSurfaceVariant,
+            color: cs.onSurfaceVariant,
           ),
         ),
       ],
@@ -408,6 +409,8 @@ class _AccountTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final typeIcons = {
       'cash': Icons.payments_rounded,
       'bank': Icons.account_balance_rounded,
@@ -425,10 +428,10 @@ class _AccountTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.surfaceContainerHighest,
+        color: isLight ? cs.surfaceContainerLow : cs.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: AppColors.outlineVariant.withValues(alpha: 0.08),
+          color: cs.outlineVariant.withValues(alpha: isLight ? 0.6 : 0.12),
           width: 1,
         ),
       ),
@@ -456,14 +459,14 @@ class _AccountTile extends StatelessWidget {
                   style: GoogleFonts.plusJakartaSans(
                     fontWeight: FontWeight.w600,
                     fontSize: 14,
-                    color: AppColors.onSurface,
+                    color: cs.onSurface,
                   ),
                 ),
                 Text(
                   typeLabels[account.type] ?? account.type,
                   style: GoogleFonts.manrope(
                     fontSize: 11,
-                    color: AppColors.onSurfaceVariant,
+                    color: cs.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -489,6 +492,8 @@ class _CreditCardTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final debt = account.balance;
     final limit = account.creditLimit ?? 0.0;
     final usedPercent = limit > 0 ? (debt / limit * 100) : 0.0;
@@ -497,10 +502,10 @@ class _CreditCardTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.surfaceContainerHighest,
+        color: isLight ? cs.surfaceContainerLow : cs.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: AppColors.outlineVariant.withValues(alpha: 0.08),
+          color: cs.outlineVariant.withValues(alpha: isLight ? 0.6 : 0.12),
           width: 1,
         ),
       ),
@@ -531,14 +536,14 @@ class _CreditCardTile extends StatelessWidget {
                       style: GoogleFonts.plusJakartaSans(
                         fontWeight: FontWeight.w600,
                         fontSize: 14,
-                        color: AppColors.onSurface,
+                        color: cs.onSurface,
                       ),
                     ),
                     Text(
                       'Tarjeta de Crédito',
                       style: GoogleFonts.manrope(
                         fontSize: 11,
-                        color: AppColors.onSurfaceVariant,
+                        color: cs.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -564,7 +569,7 @@ class _CreditCardTile extends StatelessWidget {
                     child: LinearProgressIndicator(
                       value: usedPercent / 100,
                       minHeight: 6,
-                      backgroundColor: AppColors.surfaceContainer,
+                      backgroundColor: cs.surfaceContainerHighest,
                       valueColor: AlwaysStoppedAnimation<Color>(
                         usedPercent > 80
                             ? AppColors.expense
@@ -578,7 +583,7 @@ class _CreditCardTile extends StatelessWidget {
                   '${usedPercent.toStringAsFixed(0)}%',
                   style: GoogleFonts.manrope(
                     fontSize: 11,
-                    color: AppColors.onSurfaceVariant,
+                    color: cs.onSurfaceVariant,
                   ),
                 ),
               ],
@@ -588,7 +593,7 @@ class _CreditCardTile extends StatelessWidget {
               'Límite: S/ ${limit.toStringAsFixed(2)}',
               style: GoogleFonts.manrope(
                 fontSize: 11,
-                color: AppColors.onSurfaceVariant,
+                color: cs.onSurfaceVariant,
               ),
             ),
           ],
@@ -603,6 +608,8 @@ class _SavingsGoalsSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final goalsAsync = ref.watch(_netWorthSavingsGoalsProvider);
     return goalsAsync.when(
       data: (goals) {
@@ -621,10 +628,13 @@ class _SavingsGoalsSection extends ConsumerWidget {
               margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: AppColors.surfaceContainerHighest,
+                color: isLight
+                    ? cs.surfaceContainerLow
+                    : cs.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: AppColors.outlineVariant.withValues(alpha: 0.08),
+                  color: cs.outlineVariant
+                      .withValues(alpha: isLight ? 0.6 : 0.12),
                   width: 1,
                 ),
               ),
@@ -649,7 +659,7 @@ class _SavingsGoalsSection extends ConsumerWidget {
                           style: GoogleFonts.plusJakartaSans(
                             fontWeight: FontWeight.w600,
                             fontSize: 14,
-                            color: AppColors.onSurface,
+                            color: cs.onSurface,
                           ),
                         ),
                       ),
@@ -658,7 +668,7 @@ class _SavingsGoalsSection extends ConsumerWidget {
                         style: GoogleFonts.plusJakartaSans(
                           fontWeight: FontWeight.w700,
                           fontSize: 13,
-                          color: AppColors.onSurface,
+                          color: cs.onSurface,
                         ),
                       ),
                     ],
@@ -669,9 +679,9 @@ class _SavingsGoalsSection extends ConsumerWidget {
                     child: LinearProgressIndicator(
                       value: progress.clamp(0.0, 1.0),
                       minHeight: 6,
-                      backgroundColor: AppColors.surfaceContainer,
+                      backgroundColor: cs.surfaceContainerHighest,
                       valueColor: AlwaysStoppedAnimation<Color>(
-                        progress >= 1.0 ? AppColors.income : AppColors.primary,
+                        progress >= 1.0 ? AppColors.income : cs.primary,
                       ),
                     ),
                   ),
@@ -680,7 +690,7 @@ class _SavingsGoalsSection extends ConsumerWidget {
                     'S/ ${goal.currentAmount.toStringAsFixed(0)} / S/ ${goal.targetAmount.toStringAsFixed(0)}',
                     style: GoogleFonts.manrope(
                       fontSize: 11,
-                      color: AppColors.onSurfaceVariant,
+                      color: cs.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -707,6 +717,7 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Row(
       children: [
         Icon(icon, size: 18, color: color),
@@ -716,7 +727,7 @@ class _SectionTitle extends StatelessWidget {
           style: GoogleFonts.plusJakartaSans(
             fontSize: 14,
             fontWeight: FontWeight.w700,
-            color: AppColors.onSurface,
+            color: cs.onSurface,
           ),
         ),
       ],
@@ -729,16 +740,17 @@ class _CardSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
       height: 120,
       decoration: BoxDecoration(
-        color: AppColors.surfaceContainerHighest,
+        color: cs.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: const Center(
+      child: Center(
         child: CircularProgressIndicator(
           strokeWidth: 2,
-          color: AppColors.primarySoft,
+          color: cs.primary,
         ),
       ),
     );
@@ -751,15 +763,16 @@ class _EmptySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: AppColors.tonalCard(),
+      decoration: AppColors.tonalCardOf(context),
       child: Center(
         child: Text(
           label,
           style: GoogleFonts.manrope(
             fontSize: 13,
-            color: AppColors.onSurfaceVariant,
+            color: cs.onSurfaceVariant,
           ),
         ),
       ),

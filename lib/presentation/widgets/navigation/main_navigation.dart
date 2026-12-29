@@ -132,46 +132,51 @@ class _MainNavigationState extends State<MainNavigation> {
           ? null
           : Padding(
               padding: const EdgeInsets.only(bottom: 4),
-              child: Material(
-                elevation: 8,
-                shadowColor: AppColors.primary.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(24),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(24),
-                  onTap: () => context.go('/assistant'),
-                  child: Ink(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: AppColors.primaryGradient,
+              child: Builder(
+                builder: (ctx) {
+                  final cs = Theme.of(ctx).colorScheme;
+                  return Material(
+                    elevation: 8,
+                    shadowColor: cs.primary.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(24),
+                    child: InkWell(
                       borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.22),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.auto_awesome_rounded,
-                          color: Colors.white,
-                          size: 18,
+                      onTap: () => context.go('/assistant'),
+                      child: Ink(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Consultor IA',
-                          style: GoogleFonts.manrope(
-                            color: Colors.white,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
+                        decoration: BoxDecoration(
+                          gradient: AppColors.primaryGradientOf(ctx),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(
+                            color: cs.onPrimary.withValues(alpha: 0.22),
                           ),
                         ),
-                      ],
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.auto_awesome_rounded,
+                              color: cs.onPrimary,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Consultor IA',
+                              style: GoogleFonts.manrope(
+                                color: cs.onPrimary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
       bottomNavigationBar: _IndigoVaultNavBar(
@@ -191,12 +196,13 @@ class _IndigoVaultNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surfaceContainer.withValues(alpha: 0.95),
+        color: cs.surfaceContainer.withValues(alpha: 0.96),
         border: Border(
           top: BorderSide(
-            color: AppColors.outlineVariant.withValues(alpha: 0.15),
+            color: cs.outlineVariant.withValues(alpha: 0.35),
             width: 0.5,
           ),
         ),
@@ -222,26 +228,33 @@ class _IndigoVaultNavBar extends StatelessWidget {
                 onTap: () => onTap(1),
               ),
               // ── FAB central ─────────────────────────────────────────
-              GestureDetector(
-                onTap: () => onTap(2),
-                child: Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    gradient: AppColors.primaryGradient,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.4),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
+              Tooltip(
+                message: 'Agregar movimiento',
+                child: Semantics(
+                  button: true,
+                  label: 'Agregar movimiento',
+                  child: GestureDetector(
+                    onTap: () => onTap(2),
+                    child: Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        gradient: AppColors.primaryGradientOf(context),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: cs.primary.withValues(alpha: 0.4),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.add_rounded,
-                    color: Colors.white,
-                    size: 28,
+                      child: Icon(
+                        Icons.add_rounded,
+                        color: cs.onPrimary,
+                        size: 28,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -284,45 +297,48 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        width: 60,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              decoration: BoxDecoration(
-                color: isActive
-                    ? AppColors.primary.withValues(alpha: 0.12)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
+    final cs = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: isActive,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          width: 68,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isActive
+                      ? cs.primary.withValues(alpha: 0.14)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  isActive ? activeIcon : icon,
+                  color: isActive ? cs.primary : cs.onSurfaceVariant,
+                  size: 22,
+                ),
               ),
-              child: Icon(
-                isActive ? activeIcon : icon,
-                color: isActive
-                    ? AppColors.primarySoft
-                    : AppColors.onSurfaceVariant,
-                size: 22,
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: GoogleFonts.manrope(
+                  fontSize: 11,
+                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                  color: isActive ? cs.primary : cs.onSurfaceVariant,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: GoogleFonts.manrope(
-                fontSize: 10,
-                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                color: isActive
-                    ? AppColors.primarySoft
-                    : AppColors.onSurfaceVariant,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

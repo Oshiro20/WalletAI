@@ -150,8 +150,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: cs.surface,
       body: Stack(
         children: [
           // Fondo animado con glow del color de la página actual
@@ -171,7 +172,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                     child: Text(
                       'Omitir',
                       style: GoogleFonts.manrope(
-                        color: AppColors.onSurfaceVariant,
+                        color: cs.onSurfaceVariant,
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
@@ -237,6 +238,9 @@ class _OnboardingSlide extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final effectiveIconColor = isLight ? page.glowColor : page.iconColor;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 32),
       child: Column(
@@ -253,17 +257,17 @@ class _OnboardingSlide extends StatelessWidget {
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
-                    color: page.glowColor.withValues(alpha: 0.3),
+                    color: page.glowColor.withValues(alpha: 0.25),
                     blurRadius: 40,
                     spreadRadius: 8,
                   ),
                 ],
                 border: Border.all(
-                  color: page.glowColor.withValues(alpha: 0.25),
+                  color: page.glowColor.withValues(alpha: 0.28),
                   width: 1.5,
                 ),
               ),
-              child: Icon(page.icon, size: 52, color: page.iconColor),
+              child: Icon(page.icon, size: 52, color: effectiveIconColor),
             ),
           ),
           const SizedBox(height: 40),
@@ -278,7 +282,7 @@ class _OnboardingSlide extends StatelessWidget {
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 32,
                 fontWeight: FontWeight.w800,
-                color: AppColors.onSurface,
+                color: cs.onSurface,
                 height: 1.2,
               ),
             ),
@@ -291,7 +295,7 @@ class _OnboardingSlide extends StatelessWidget {
             textAlign: TextAlign.center,
             style: GoogleFonts.manrope(
               fontSize: 15,
-              color: AppColors.onSurfaceVariant,
+              color: cs.onSurfaceVariant,
               fontWeight: FontWeight.w500,
             ),
           ),
@@ -301,10 +305,13 @@ class _OnboardingSlide extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: AppColors.surfaceContainerHighest.withValues(alpha: 0.6),
+              color: (isLight
+                      ? cs.surfaceContainerLow
+                      : cs.surfaceContainerHighest)
+                  .withValues(alpha: isLight ? 0.95 : 0.6),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: AppColors.outlineVariant.withValues(alpha: 0.2),
+                color: cs.outlineVariant.withValues(alpha: isLight ? 0.6 : 0.2),
                 width: 1,
               ),
             ),
@@ -327,7 +334,7 @@ class _OnboardingSlide extends StatelessWidget {
                             child: Icon(
                               Icons.check_rounded,
                               size: 12,
-                              color: page.iconColor,
+                              color: effectiveIconColor,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -336,7 +343,7 @@ class _OnboardingSlide extends StatelessWidget {
                               bullet,
                               style: GoogleFonts.manrope(
                                 fontSize: 13,
-                                color: AppColors.onSurface,
+                                color: cs.onSurface,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -369,6 +376,7 @@ class _PageIndicators extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: List.generate(count, (i) {
@@ -382,7 +390,7 @@ class _PageIndicators extends StatelessWidget {
           decoration: BoxDecoration(
             color: isActive
                 ? activeColor
-                : AppColors.outlineVariant.withValues(alpha: 0.5),
+                : cs.outlineVariant.withValues(alpha: 0.6),
             borderRadius: BorderRadius.circular(4),
           ),
         );
@@ -406,6 +414,7 @@ class _ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final endColor = Color.lerp(color, Colors.black, 0.18) ?? color;
     return SizedBox(
       width: double.infinity,
       height: 56,
@@ -413,14 +422,14 @@ class _ActionButton extends StatelessWidget {
         duration: const Duration(milliseconds: 300),
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [color, color.withValues(alpha: 0.75)],
+            colors: [color, endColor],
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
           ),
           borderRadius: BorderRadius.circular(18),
           boxShadow: [
             BoxShadow(
-              color: color.withValues(alpha: 0.4),
+              color: color.withValues(alpha: 0.35),
               blurRadius: 20,
               offset: const Offset(0, 8),
             ),
@@ -470,6 +479,7 @@ class _AnimatedBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 600),
       curve: Curves.easeInOut,
@@ -477,7 +487,7 @@ class _AnimatedBackground extends StatelessWidget {
         gradient: RadialGradient(
           center: const Alignment(0.0, -0.4),
           radius: 1.0,
-          colors: [color.withValues(alpha: 0.08), AppColors.surface],
+          colors: [color.withValues(alpha: 0.1), cs.surface],
         ),
       ),
     );

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,12 +19,14 @@ class GithubRelease {
   final String body;
   final String apkUrl;
   final String fileName;
+  final String? sha256Url;
 
   GithubRelease({
     required this.tagName,
     required this.body,
     required this.apkUrl,
     required this.fileName,
+    this.sha256Url,
   });
 
   factory GithubRelease.fromJson(Map<String, dynamic> json) {
@@ -63,11 +66,27 @@ class GithubRelease {
       orElse: () => apks.first,
     );
 
+    final apkFileName = apkAsset['name']?.toString() ?? 'WalletAI-update.apk';
+    final expectedShaName = '${apkFileName.toLowerCase()}.sha256';
+    final shaAsset = assets.firstWhere(
+      (a) {
+        final name = a['name']?.toString().toLowerCase() ?? '';
+        final state = a['state']?.toString().toLowerCase() ?? 'uploaded';
+        final url = a['browser_download_url']?.toString() ?? '';
+        return state == 'uploaded' &&
+            url.isNotEmpty &&
+            (name == expectedShaName || name.endsWith('.sha256'));
+      },
+      orElse: () => const <String, dynamic>{},
+    );
+    final sha256Url = shaAsset['browser_download_url']?.toString();
+
     return GithubRelease(
       tagName: json['tag_name']?.toString() ?? '',
       body: json['body']?.toString() ?? '',
       apkUrl: apkAsset['browser_download_url']?.toString() ?? '',
-      fileName: apkAsset['name']?.toString() ?? 'WalletAI-update.apk',
+      fileName: apkFileName,
+      sha256Url: (sha256Url != null && sha256Url.isNotEmpty) ? sha256Url : null,
     );
   }
 }
@@ -179,6 +198,7 @@ class UpdateService {
     required String url,
     required String fileName,
     required Function(double) onProgress,
+    String? sha256Url,
   }) async {
     try {
       final tempDir = await getTemporaryDirectory();
@@ -193,6 +213,31 @@ class UpdateService {
           }
         },
       );
+
+      // Verificar integridad SHA-256 si el release publica el checksum oficial
+      if (sha256Url != null && sha256Url.isNotEmpty) {
+        final shaResp = await _dio.get<String>(
+          sha256Url,
+          options: Options(responseType: ResponseType.plain),
+        );
+        final match = RegExp(r'[a-fA-F0-9]{64}').firstMatch(shaResp.data ?? '');
+        if (match == null) {
+          throw Exception(
+            'Error de integridad: formato SHA-256 inválido en el release.',
+          );
+        }
+        final expectedHash = match.group(0)!.toLowerCase();
+        final file = File(savePath);
+        final actualHash = sha256.convert(await file.readAsBytes()).toString();
+        if (actualHash != expectedHash) {
+          if (await file.exists()) {
+            await file.delete();
+          }
+          throw Exception(
+            'Error de integridad: el archivo APK no coincide con su SHA-256 oficial.',
+          );
+        }
+      }
 
       // En Android, lanzar el instalador vía canal nativo para limpiar la tarea
       // anterior de Recientes (evita tarjeta fantasma tras actualizar).

@@ -103,6 +103,39 @@ class AppColors {
     );
   }
 
+  /// Tonal card decoration sensible al tema activo (claro/oscuro + acentos).
+  static BoxDecoration tonalCardOf(
+    BuildContext context, {
+    Color? color,
+    double borderRadius = 16,
+  }) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isLight = theme.brightness == Brightness.light;
+    return BoxDecoration(
+      color: color ?? (isLight ? cs.surfaceContainerLow : cs.surfaceContainerHigh),
+      borderRadius: BorderRadius.circular(borderRadius),
+      border: isLight
+          ? Border.all(
+              color: cs.outlineVariant.withValues(alpha: 0.6),
+              width: 1,
+            )
+          : null,
+    );
+  }
+
+  /// Gradiente primario derivado del `colorScheme` activo con alto contraste
+  /// para texto/iconos `onPrimary` en todos los 8 temas de acento.
+  static LinearGradient primaryGradientOf(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final endColor = Color.lerp(cs.primary, Colors.black, 0.18) ?? cs.primary;
+    return LinearGradient(
+      colors: [cs.primary, endColor],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    );
+  }
+
   // Legacy aliases
   static const Color secondary = income;
   static const Color secondaryDark = Color(0xFF059669);

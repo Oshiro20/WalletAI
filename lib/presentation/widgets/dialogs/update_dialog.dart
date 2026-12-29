@@ -30,6 +30,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
       await service.downloadAndInstall(
         url: widget.release.apkUrl,
         fileName: widget.release.fileName,
+        sha256Url: widget.release.sha256Url,
         onProgress: (p) {
           setState(() => _progress = p);
         },
@@ -47,8 +48,9 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Dialog(
-      backgroundColor: AppColors.surfaceContainer,
+      backgroundColor: cs.surfaceContainer,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       child: Padding(
         padding: const EdgeInsets.all(24.0),
@@ -61,12 +63,12 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.1),
+                    color: cs.primary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.system_update_rounded,
-                    color: AppColors.primary,
+                    color: cs.primary,
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -77,7 +79,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                       Text(
                         '¡Nueva versión!',
                         style: GoogleFonts.plusJakartaSans(
-                          color: AppColors.onSurface,
+                          color: cs.onSurface,
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
                         ),
@@ -85,7 +87,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                       Text(
                         'Versión ${widget.release.tagName}',
                         style: GoogleFonts.plusJakartaSans(
-                          color: AppColors.primaryLight,
+                          color: cs.primary,
                           fontSize: 14,
                           fontWeight: FontWeight.w500,
                         ),
@@ -100,7 +102,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
               Text(
                 'Novedades:',
                 style: GoogleFonts.plusJakartaSans(
-                  color: AppColors.onSurfaceVariant,
+                  color: cs.onSurfaceVariant,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
@@ -111,14 +113,14 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppColors.surfaceContainerLow,
+                  color: cs.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: SingleChildScrollView(
                   child: Text(
                     widget.release.body,
                     style: GoogleFonts.plusJakartaSans(
-                      color: AppColors.onSurface.withValues(alpha: 0.8),
+                      color: cs.onSurface.withValues(alpha: 0.85),
                       fontSize: 13,
                     ),
                   ),
@@ -133,10 +135,8 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                     borderRadius: BorderRadius.circular(8),
                     child: LinearProgressIndicator(
                       value: _progress,
-                      backgroundColor: AppColors.surfaceContainerHigh,
-                      valueColor: const AlwaysStoppedAnimation(
-                        AppColors.primary,
-                      ),
+                      backgroundColor: cs.surfaceContainerHigh,
+                      valueColor: AlwaysStoppedAnimation(cs.primary),
                       minHeight: 8,
                     ),
                   ),
@@ -144,7 +144,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                   Text(
                     'Descargando... ${(_progress * 100).toInt()}%',
                     style: GoogleFonts.plusJakartaSans(
-                      color: AppColors.onSurfaceVariant,
+                      color: cs.onSurfaceVariant,
                       fontSize: 12,
                     ),
                   ),
@@ -172,7 +172,7 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                     child: Text(
                       'Después',
                       style: GoogleFonts.plusJakartaSans(
-                        color: AppColors.onSurfaceVariant,
+                        color: cs.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -180,8 +180,8 @@ class _UpdateDialogState extends ConsumerState<UpdateDialog> {
                   ElevatedButton(
                     onPressed: _startUpdate,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
+                      backgroundColor: cs.primary,
+                      foregroundColor: cs.onPrimary,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),

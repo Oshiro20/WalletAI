@@ -352,7 +352,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   obscureText: obscure,
                   decoration: InputDecoration(
                     labelText: 'Nueva contraseña',
-                    hintText: 'Mínimo 6 caracteres',
+                    hintText: 'Mínimo 8 caracteres',
                     prefixIcon: const Icon(Icons.lock_outline),
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -383,10 +383,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   : () async {
                       if (idCtrl.text.trim().isEmpty ||
                           keyCtrl.text.trim().length < 8 ||
-                          passCtrl.text.length < 6) {
+                          passCtrl.text.length < 8) {
                         setDialogState(() {
                           errorMsg =
-                              'Completa todos los campos (contraseña mín. 6).';
+                              'Completa todos los campos (contraseña mín. 8).';
                         });
                         return;
                       }
@@ -748,7 +748,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     controller: newPassCtrl,
                     obscureText: true,
                     decoration: const InputDecoration(
-                      labelText: 'Nueva contraseña (mín. 6)',
+                      labelText: 'Nueva contraseña (mín. 8)',
                       prefixIcon: Icon(Icons.lock_reset),
                     ),
                   ),
@@ -760,10 +760,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           ? null
                           : () async {
                               if (curPassCtrl.text.isEmpty ||
-                                  newPassCtrl.text.length < 6) {
+                                  newPassCtrl.text.length < 8) {
                                 setDialogState(() {
                                   errorMsg =
-                                      'Ingresa contraseña actual y nueva (mín. 6).';
+                                      'Ingresa contraseña actual y nueva (mín. 8).';
                                 });
                                 return;
                               }
@@ -968,7 +968,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       obscureText: obscure,
                       decoration: InputDecoration(
                         labelText: 'Contraseña',
-                        hintText: 'Mínimo 6 caracteres',
+                        hintText: isRegister
+                            ? 'Mínimo 8 caracteres'
+                            : 'Ingresa tu contraseña',
                         prefixIcon: const Icon(Icons.lock_outline),
                         suffixIcon: IconButton(
                           icon: Icon(
@@ -1033,10 +1035,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       : () async {
                           final u = userCtrl.text.trim();
                           final p = passCtrl.text;
-                          if (u.length < 3 || p.length < 6) {
+                          final minPassLen = isRegister ? 8 : 6;
+                          if (u.length < 3 || p.length < minPassLen) {
                             setDialogState(() {
-                              errorMsg =
-                                  'Usuario mínimo 3 caracteres y contraseña mínimo 6.';
+                              errorMsg = isRegister
+                                  ? 'Usuario mínimo 3 caracteres y contraseña mínimo 8.'
+                                  : 'Usuario mínimo 3 caracteres y contraseña mínimo 6.';
                             });
                             return;
                           }

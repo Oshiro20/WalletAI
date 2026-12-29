@@ -36,6 +36,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final selectedDate = ref.watch(selectedDateProvider);
     final selectedPeriod = ref.watch(selectedAnalyticsPeriodProvider);
     final summaryAsync = ref.watch(analyticsSummaryProvider);
@@ -80,9 +81,9 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
           ),
           DropdownButton<TimePeriod>(
             value: selectedPeriod,
-            icon: const Icon(
+            icon: Icon(
               Icons.calendar_today_outlined,
-              color: AppColors.primarySoft,
+              color: cs.primary,
             ),
             underline: Container(),
             onChanged: (TimePeriod? newValue) {
@@ -100,8 +101,8 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
                   value.label,
                   style: GoogleFonts.manrope(
                     color: value == selectedPeriod
-                        ? AppColors.primarySoft
-                        : AppColors.onSurface,
+                        ? cs.primary
+                        : cs.onSurface,
                     fontWeight: value == selectedPeriod
                         ? FontWeight.w700
                         : FontWeight.w500,
@@ -114,9 +115,9 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
         ],
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: AppColors.primarySoft,
-          labelColor: AppColors.primarySoft,
-          unselectedLabelColor: AppColors.onSurfaceVariant,
+          indicatorColor: cs.primary,
+          labelColor: cs.primary,
+          unselectedLabelColor: cs.onSurfaceVariant,
           labelStyle: GoogleFonts.plusJakartaSans(
             fontWeight: FontWeight.w700,
             fontSize: 14,
@@ -163,15 +164,16 @@ class _DateSelector extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           IconButton(
-            icon: const Icon(
+            icon: Icon(
               Icons.chevron_left_rounded,
-              color: AppColors.primarySoft,
+              color: cs.primary,
             ),
             onPressed: () {
               ref.read(selectedDateProvider.notifier).state = _shift(
@@ -186,13 +188,13 @@ class _DateSelector extends ConsumerWidget {
             style: GoogleFonts.plusJakartaSans(
               fontSize: 16,
               fontWeight: FontWeight.w700,
-              color: AppColors.onSurface,
+              color: cs.onSurface,
             ),
           ),
           IconButton(
-            icon: const Icon(
+            icon: Icon(
               Icons.chevron_right_rounded,
-              color: AppColors.primarySoft,
+              color: cs.primary,
             ),
             onPressed: () {
               ref.read(selectedDateProvider.notifier).state = _shift(
@@ -235,6 +237,8 @@ class _PeriodSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     return summaryAsync.when(
       data: (summary) {
         final income = summary['income'] ?? 0;
@@ -250,16 +254,15 @@ class _PeriodSummary extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [
-                  AppColors.surfaceContainerHighest,
-                  AppColors.surfaceContainerHigh,
-                ],
+                colors: isLight
+                    ? [cs.surfaceContainerLow, cs.surfaceContainer]
+                    : [cs.surfaceContainerHighest, cs.surfaceContainerHigh],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: AppColors.outlineVariant.withValues(alpha: 0.1),
+                color: cs.outlineVariant.withValues(alpha: isLight ? 0.6 : 0.15),
                 width: 1,
               ),
             ),
@@ -278,7 +281,7 @@ class _PeriodSummary extends StatelessWidget {
                 Container(
                   width: 1,
                   height: 40,
-                  color: AppColors.outlineVariant.withValues(alpha: 0.2),
+                  color: cs.outlineVariant.withValues(alpha: 0.35),
                 ),
                 Expanded(
                   child: _SummaryStat(
@@ -293,7 +296,7 @@ class _PeriodSummary extends StatelessWidget {
                 Container(
                   width: 1,
                   height: 40,
-                  color: AppColors.outlineVariant.withValues(alpha: 0.2),
+                  color: cs.outlineVariant.withValues(alpha: 0.35),
                 ),
                 Expanded(
                   child: _SummaryStat(
@@ -339,6 +342,7 @@ class _SummaryStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Column(
       children: [
         Icon(icon, size: 18, color: color),
@@ -347,7 +351,7 @@ class _SummaryStat extends StatelessWidget {
           label,
           style: GoogleFonts.manrope(
             fontSize: 10,
-            color: AppColors.onSurfaceVariant,
+            color: cs.onSurfaceVariant,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -552,7 +556,7 @@ class _EnhancedDonutChartState extends ConsumerState<_EnhancedDonutChart> {
 
         return Container(
           padding: const EdgeInsets.all(16),
-          decoration: AppColors.tonalCard(),
+          decoration: AppColors.tonalCardOf(context),
           child: Column(
             children: [
               SizedBox(
@@ -642,14 +646,15 @@ class _EnhancedDonutChartState extends ConsumerState<_EnhancedDonutChart> {
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
-                            color: AppColors.onSurface,
+                            color: Theme.of(context).colorScheme.onSurface,
                           ),
                         ),
                         Text(
                           'Total gastos',
                           style: GoogleFonts.manrope(
                             fontSize: 11,
-                            color: AppColors.onSurfaceVariant,
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -704,7 +709,7 @@ class _EnhancedDonutChartState extends ConsumerState<_EnhancedDonutChart> {
                         '${category.name} $pct%',
                         style: GoogleFonts.manrope(
                           fontSize: 11,
-                          color: AppColors.onSurfaceVariant,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -733,11 +738,12 @@ class _DonutBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppColors.surfaceContainer,
+        color: cs.surfaceContainer,
         shape: BoxShape.circle,
         border: Border.all(color: borderColor, width: 2),
       ),
@@ -755,6 +761,8 @@ class _InsightsIACard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final insightsAsync = ref.watch(financialInsightsProvider);
 
     return insightsAsync.when(
@@ -762,12 +770,12 @@ class _InsightsIACard extends ConsumerWidget {
         if (insights.isEmpty) {
           return Container(
             padding: const EdgeInsets.all(20),
-            decoration: AppColors.tonalCard(),
+            decoration: AppColors.tonalCardOf(context),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.auto_awesome_rounded,
-                  color: AppColors.primarySoft,
+                  color: cs.primary,
                   size: 24,
                 ),
                 const SizedBox(width: 12),
@@ -780,14 +788,14 @@ class _InsightsIACard extends ConsumerWidget {
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.onSurface,
+                          color: cs.onSurface,
                         ),
                       ),
                       Text(
                         'Agrega más transacciones para recibir consejos personalizados',
                         style: GoogleFonts.manrope(
                           fontSize: 12,
-                          color: AppColors.onSurfaceVariant,
+                          color: cs.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -802,15 +810,15 @@ class _InsightsIACard extends ConsumerWidget {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                AppColors.primary.withValues(alpha: 0.08),
-                AppColors.surfaceContainerHighest,
+                cs.primary.withValues(alpha: 0.08),
+                isLight ? cs.surfaceContainerLow : cs.surfaceContainerHighest,
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: AppColors.primary.withValues(alpha: 0.2),
+              color: cs.primary.withValues(alpha: 0.25),
               width: 1,
             ),
           ),
@@ -819,9 +827,9 @@ class _InsightsIACard extends ConsumerWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.auto_awesome_rounded,
-                    color: AppColors.primarySoft,
+                    color: cs.primary,
                     size: 20,
                   ),
                   const SizedBox(width: 8),
@@ -830,7 +838,7 @@ class _InsightsIACard extends ConsumerWidget {
                     style: GoogleFonts.manrope(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.primarySoft,
+                      color: cs.primary,
                     ),
                   ),
                   const Spacer(),
@@ -841,7 +849,7 @@ class _InsightsIACard extends ConsumerWidget {
                       style: GoogleFonts.manrope(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.primarySoft,
+                        color: cs.primary,
                       ),
                     ),
                   ),
@@ -868,7 +876,7 @@ class _InsightsIACard extends ConsumerWidget {
                           insight,
                           style: GoogleFonts.manrope(
                             fontSize: 13,
-                            color: AppColors.onSurface,
+                            color: cs.onSurface,
                             height: 1.4,
                           ),
                         ),
@@ -897,6 +905,7 @@ class _AreaTrendChart extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
     final trendAsync = ref.watch(monthlyTrendProvider);
 
     return trendAsync.when(
@@ -912,7 +921,7 @@ class _AreaTrendChart extends ConsumerWidget {
         return Container(
           height: 200,
           padding: const EdgeInsets.all(16),
-          decoration: AppColors.tonalCard(),
+          decoration: AppColors.tonalCardOf(context),
           child: LineChart(
             LineChartData(
               gridData: FlGridData(
@@ -929,7 +938,7 @@ class _AreaTrendChart extends ConsumerWidget {
                       'S/${value.toInt()}',
                       style: GoogleFonts.manrope(
                         fontSize: 9,
-                        color: AppColors.onSurfaceVariant,
+                        color: cs.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -950,7 +959,7 @@ class _AreaTrendChart extends ConsumerWidget {
                           DateFormat('MMM', 'es').format(month),
                           style: GoogleFonts.manrope(
                             fontSize: 9,
-                            color: AppColors.onSurfaceVariant,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
                       );
@@ -995,7 +1004,7 @@ class _AreaTrendChart extends ConsumerWidget {
                       return LineTooltipItem(
                         '${DateFormat('MMM', 'es').format(month)}\nS/ ${spot.y.toStringAsFixed(0)}',
                         GoogleFonts.manrope(
-                          color: AppColors.onSurface,
+                          color: Colors.white,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1024,6 +1033,7 @@ class _TopExpensesList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
     final topAsync = ref.watch(topExpensesProvider);
 
     return topAsync.when(
@@ -1031,7 +1041,7 @@ class _TopExpensesList extends ConsumerWidget {
         if (expenses.isEmpty) return const _EmptyData();
         final medals = ['🥇', '🥈', '🥉', '4', '5'];
         return Container(
-          decoration: AppColors.tonalCard(),
+          decoration: AppColors.tonalCardOf(context),
           child: Column(
             children: expenses.asMap().entries.map((entry) {
               final i = entry.key;
@@ -1056,7 +1066,7 @@ class _TopExpensesList extends ConsumerWidget {
                             style: GoogleFonts.plusJakartaSans(
                               fontWeight: FontWeight.w600,
                               fontSize: 13,
-                              color: AppColors.onSurface,
+                              color: cs.onSurface,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1064,7 +1074,7 @@ class _TopExpensesList extends ConsumerWidget {
                             DateFormat('dd/MM/yyyy').format(t.date),
                             style: GoogleFonts.manrope(
                               fontSize: 11,
-                              color: AppColors.onSurfaceVariant,
+                              color: cs.onSurfaceVariant,
                             ),
                           ),
                         ],
@@ -1108,6 +1118,7 @@ class _DayOfWeekChart extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
     final dowAsync = ref.watch(spendingByDayOfWeekProvider);
 
     return dowAsync.when(
@@ -1118,7 +1129,7 @@ class _DayOfWeekChart extends ConsumerWidget {
         return Container(
           height: 160,
           padding: const EdgeInsets.all(16),
-          decoration: AppColors.tonalCard(),
+          decoration: AppColors.tonalCardOf(context),
           child: BarChart(
             BarChartData(
               alignment: BarChartAlignment.spaceAround,
@@ -1136,7 +1147,7 @@ class _DayOfWeekChart extends ConsumerWidget {
                           _dayLabels[day] ?? '',
                           style: GoogleFonts.manrope(
                             fontSize: 10,
-                            color: AppColors.onSurfaceVariant,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
                       );
@@ -1166,8 +1177,8 @@ class _DayOfWeekChart extends ConsumerWidget {
                     BarChartRodData(
                       toY: val,
                       color: isMax
-                          ? AppColors.primary
-                          : AppColors.primary.withValues(alpha: 0.3),
+                          ? cs.primary
+                          : cs.primary.withValues(alpha: 0.35),
                       width: 24,
                       borderRadius: const BorderRadius.vertical(
                         top: Radius.circular(4),
@@ -1196,6 +1207,7 @@ class _AccountBreakdown extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
     final byAccountAsync = ref.watch(expensesByAccountProvider);
     final accountsAsync = ref.watch(accountsStreamProvider);
 
@@ -1210,7 +1222,7 @@ class _AccountBreakdown extends ConsumerWidget {
 
             return Container(
               padding: const EdgeInsets.all(16),
-              decoration: AppColors.tonalCard(),
+              decoration: AppColors.tonalCardOf(context),
               child: Column(
                 children: sorted.map((entry) {
                   final account = accounts
@@ -1229,7 +1241,7 @@ class _AccountBreakdown extends ConsumerWidget {
                               style: GoogleFonts.plusJakartaSans(
                                 fontWeight: FontWeight.w600,
                                 fontSize: 13,
-                                color: AppColors.onSurface,
+                                color: cs.onSurface,
                               ),
                             ),
                             const Spacer(),
@@ -1245,7 +1257,7 @@ class _AccountBreakdown extends ConsumerWidget {
                               '${(pct * 100).toStringAsFixed(0)}%',
                               style: GoogleFonts.manrope(
                                 fontSize: 11,
-                                color: AppColors.onSurfaceVariant,
+                                color: cs.onSurfaceVariant,
                               ),
                             ),
                           ],
@@ -1256,9 +1268,9 @@ class _AccountBreakdown extends ConsumerWidget {
                           child: LinearProgressIndicator(
                             value: pct,
                             minHeight: 6,
-                            backgroundColor: AppColors.surfaceContainer,
+                            backgroundColor: cs.surfaceContainerHighest,
                             valueColor: AlwaysStoppedAnimation<Color>(
-                              AppColors.primary,
+                              cs.primary,
                             ),
                           ),
                         ),
@@ -1289,16 +1301,17 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Row(
       children: [
-        Icon(icon, size: 18, color: AppColors.primarySoft),
+        Icon(icon, size: 18, color: cs.primary),
         const SizedBox(width: 8),
         Text(
           title,
           style: GoogleFonts.plusJakartaSans(
             fontSize: 14,
             fontWeight: FontWeight.w700,
-            color: AppColors.onSurface,
+            color: cs.onSurface,
           ),
         ),
       ],
@@ -1313,15 +1326,16 @@ class _EmptyData extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: AppColors.tonalCard(),
+      decoration: AppColors.tonalCardOf(context),
       child: Center(
         child: Text(
           'No hay datos para este período',
           style: GoogleFonts.manrope(
             fontSize: 13,
-            color: AppColors.onSurfaceVariant,
+            color: cs.onSurfaceVariant,
           ),
         ),
       ),

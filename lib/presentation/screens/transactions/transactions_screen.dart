@@ -48,6 +48,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final filters = ref.watch(transactionFiltersProvider);
     final transactionsAsync = ref.watch(filteredTransactionsProvider);
     final balanceAsync = ref.watch(filteredBalanceProvider);
@@ -86,7 +88,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           // 1. Selector de Mes y Filtros Rápidos
           Container(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            color: AppColors.surfaceContainerLow,
+            color: cs.surfaceContainerLow,
             child: Column(
               children: [
                 Row(
@@ -150,7 +152,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                       style: GoogleFonts.plusJakartaSans(
                         fontWeight: FontWeight.w700,
                         fontSize: 16,
-                        color: AppColors.onSurface,
+                        color: cs.onSurface,
                       ),
                     ),
                     IconButton(
@@ -263,16 +265,16 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [
-                    AppColors.surfaceContainerHighest,
-                    AppColors.surfaceContainerHigh,
-                  ],
+                  colors: isLight
+                      ? [cs.surfaceContainerLow, cs.surfaceContainer]
+                      : [cs.surfaceContainerHighest, cs.surfaceContainerHigh],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: AppColors.outlineVariant.withValues(alpha: 0.1),
+                  color:
+                      cs.outlineVariant.withValues(alpha: isLight ? 0.6 : 0.15),
                   width: 1,
                 ),
               ),
@@ -288,7 +290,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   Container(
                     width: 1,
                     height: 32,
-                    color: AppColors.outlineVariant.withValues(alpha: 0.2),
+                    color: cs.outlineVariant.withValues(alpha: 0.35),
                   ),
                   _SummaryItem(
                     label: AppLocalizations.of(context)!.expenses,
@@ -299,7 +301,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   Container(
                     width: 1,
                     height: 32,
-                    color: AppColors.outlineVariant.withValues(alpha: 0.2),
+                    color: cs.outlineVariant.withValues(alpha: 0.35),
                   ),
                   _SummaryItem(
                     label: AppLocalizations.of(context)!.total,
@@ -356,7 +358,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                               ).format(transaction.date),
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 13,
-                                color: AppColors.primarySoft,
+                                color: cs.primary,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 0.3,
                               ),
@@ -466,7 +468,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.onSurface,
+                            color: Theme.of(context).colorScheme.onSurface,
                           ),
                         ),
                       ),
@@ -483,23 +485,24 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                             style: GoogleFonts.plusJakartaSans(
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
-                              color: AppColors.primarySoft,
+                              color: Theme.of(context).colorScheme.primary,
                             ),
                           ),
                         ),
                       ),
                       ...TimePeriod.values.map((period) {
+                        final cs = Theme.of(context).colorScheme;
                         return ListTile(
                           dense: true,
                           title: Text(period.label),
                           selected: period == filters.period,
-                          selectedTileColor: AppColors.primary.withValues(
+                          selectedTileColor: cs.primary.withValues(
                             alpha: 0.1,
                           ),
                           trailing: period == filters.period
-                              ? const Icon(
+                              ? Icon(
                                   Icons.check,
-                                  color: AppColors.primarySoft,
+                                  color: cs.primary,
                                 )
                               : null,
                           onTap: () {
@@ -532,7 +535,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                   style: GoogleFonts.plusJakartaSans(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 14,
-                                    color: AppColors.primarySoft,
+                                    color:
+                                        Theme.of(context).colorScheme.primary,
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -621,6 +625,8 @@ class _SwipeableTransactionTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final categoriesAsync = ref.watch(allCategoriesStreamProvider);
     final subcategoriesAsync = ref.watch(allSubcategoriesStreamProvider);
     final accountsAsync = ref.watch(accountsStreamProvider);
@@ -700,12 +706,15 @@ class _SwipeableTransactionTile extends ConsumerWidget {
             child: Container(
               margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               decoration: BoxDecoration(
-                color: AppColors.surfaceContainerHighest,
+                color: isLight
+                    ? cs.surfaceContainerLow
+                    : cs.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                   color: isExpanded
-                      ? AppColors.primary.withValues(alpha: 0.3)
-                      : AppColors.outlineVariant.withValues(alpha: 0.08),
+                      ? cs.primary.withValues(alpha: 0.45)
+                      : cs.outlineVariant
+                          .withValues(alpha: isLight ? 0.6 : 0.12),
                   width: 1,
                 ),
               ),
@@ -771,7 +780,7 @@ class _SwipeableTransactionTile extends ConsumerWidget {
                                 style: GoogleFonts.plusJakartaSans(
                                   fontWeight: FontWeight.w600,
                                   fontSize: 14,
-                                  color: AppColors.onSurface,
+                                  color: cs.onSurface,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -782,7 +791,7 @@ class _SwipeableTransactionTile extends ConsumerWidget {
                                   '🏬 $subText',
                                   style: GoogleFonts.manrope(
                                     fontSize: 11,
-                                    color: AppColors.onSurfaceVariant,
+                                    color: cs.onSurfaceVariant,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -809,7 +818,7 @@ class _SwipeableTransactionTile extends ConsumerWidget {
                           DateFormat('HH:mm').format(transaction.date),
                           style: GoogleFonts.manrope(
                             fontSize: 10,
-                            color: AppColors.onSurfaceVariant,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -819,7 +828,7 @@ class _SwipeableTransactionTile extends ConsumerWidget {
                       isExpanded
                           ? Icons.expand_less_rounded
                           : Icons.expand_more_rounded,
-                      color: AppColors.onSurfaceVariant.withValues(alpha: 0.5),
+                      color: cs.onSurfaceVariant.withValues(alpha: 0.6),
                       size: 20,
                     ),
                   ],
@@ -834,12 +843,13 @@ class _SwipeableTransactionTile extends ConsumerWidget {
               margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: AppColors.surfaceContainerLow,
+                color: cs.surfaceContainerLow,
                 borderRadius: const BorderRadius.vertical(
                   bottom: Radius.circular(14),
                 ),
                 border: Border.all(
-                  color: AppColors.outlineVariant.withValues(alpha: 0.08),
+                  color:
+                      cs.outlineVariant.withValues(alpha: isLight ? 0.6 : 0.12),
                   width: 1,
                 ),
               ),
@@ -894,14 +904,14 @@ class _SwipeableTransactionTile extends ConsumerWidget {
                       height: 100,
                       width: double.infinity,
                       decoration: BoxDecoration(
-                        color: AppColors.surfaceContainer,
+                        color: cs.surfaceContainer,
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Center(
+                      child: Center(
                         child: Icon(
                           Icons.map_rounded,
                           size: 32,
-                          color: AppColors.onSurfaceVariant,
+                          color: cs.onSurfaceVariant,
                         ),
                       ),
                     ),
@@ -917,9 +927,9 @@ class _SwipeableTransactionTile extends ConsumerWidget {
                           icon: const Icon(Icons.edit_rounded, size: 16),
                           label: Text(AppLocalizations.of(context)!.edit),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.primarySoft,
+                            foregroundColor: cs.primary,
                             side: BorderSide(
-                              color: AppColors.primary.withValues(alpha: 0.3),
+                              color: cs.primary.withValues(alpha: 0.4),
                             ),
                             padding: const EdgeInsets.symmetric(vertical: 8),
                           ),
@@ -1055,15 +1065,16 @@ class _DetailRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Row(
       children: [
-        Icon(icon, size: 16, color: AppColors.onSurfaceVariant),
+        Icon(icon, size: 16, color: cs.onSurfaceVariant),
         const SizedBox(width: 8),
         Text(
           '$label: ',
           style: GoogleFonts.manrope(
             fontSize: 12,
-            color: AppColors.onSurfaceVariant,
+            color: cs.onSurfaceVariant,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -1072,7 +1083,7 @@ class _DetailRow extends StatelessWidget {
             value,
             style: GoogleFonts.plusJakartaSans(
               fontSize: 12,
-              color: AppColors.onSurface,
+              color: cs.onSurface,
               fontWeight: FontWeight.w600,
             ),
             maxLines: 1,
@@ -1146,6 +1157,7 @@ class _SummaryItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Column(
       children: [
         Icon(icon, size: 18, color: color),
@@ -1154,7 +1166,7 @@ class _SummaryItem extends StatelessWidget {
           label,
           style: GoogleFonts.manrope(
             fontSize: 11,
-            color: AppColors.onSurfaceVariant,
+            color: cs.onSurfaceVariant,
             fontWeight: FontWeight.w500,
           ),
         ),

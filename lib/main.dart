@@ -49,49 +49,40 @@ Future<void> main() async {
 
   // Configurar manejo de errores global para UI
   ErrorWidget.builder = (FlutterErrorDetails details) {
-    return MaterialApp(
-      home: Scaffold(
-        backgroundColor: Colors.red.shade900,
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.error_outline,
-                    color: Colors.white,
-                    size: 64,
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    '¡Ups! Algo salió mal.',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    details.exception.toString(),
-                    style: const TextStyle(color: Colors.white70, fontSize: 14),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    details.stack.toString().split('\n').take(5).join('\n'),
-                    style: const TextStyle(
-                      color: Colors.white30,
-                      fontSize: 10,
-                      fontFamily: 'monospace',
-                    ),
-                    textAlign: TextAlign.left,
-                  ),
-                ],
+    assert(() {
+      debugPrint('ErrorWidget: ${details.exception}\n${details.stack}');
+      return true;
+    }());
+    return const Material(
+      color: Color(0xFF0F172A),
+      child: Center(
+        child: Padding(
+          padding: EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.error_outline_rounded,
+                color: Color(0xFFF59E0B),
+                size: 56,
               ),
-            ),
+              SizedBox(height: 16),
+              Text(
+                '¡Ups! Algo salió mal.',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              SizedBox(height: 8),
+              Text(
+                'No pudimos mostrar esta pantalla. Cierra y vuelve a abrir la app o regresa a la pantalla anterior.',
+                style: TextStyle(color: Colors.white70, fontSize: 14),
+                textAlign: TextAlign.center,
+              ),
+            ],
           ),
         ),
       ),

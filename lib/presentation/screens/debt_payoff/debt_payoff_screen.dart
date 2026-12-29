@@ -20,6 +20,7 @@ class _DebtPayoffScreenState extends ConsumerState<DebtPayoffScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final netWorthAsync = ref.watch(netWorthProvider);
     final debtAsync = ref.watch(debtPayoffProvider(_selectedStrategy));
 
@@ -54,7 +55,7 @@ class _DebtPayoffScreenState extends ConsumerState<DebtPayoffScreen> {
                   Icon(
                     Icons.credit_card_off_outlined,
                     size: 64,
-                    color: AppColors.onSurfaceVariant.withValues(alpha: 0.3),
+                    color: cs.onSurfaceVariant.withValues(alpha: 0.4),
                   ),
                   const SizedBox(height: 16),
                   Text(
@@ -62,7 +63,7 @@ class _DebtPayoffScreenState extends ConsumerState<DebtPayoffScreen> {
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.onSurface,
+                      color: cs.onSurface,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -70,7 +71,7 @@ class _DebtPayoffScreenState extends ConsumerState<DebtPayoffScreen> {
                     '¡Excelente! No necesitas un plan de liquidación',
                     style: GoogleFonts.manrope(
                       fontSize: 13,
-                      color: AppColors.onSurfaceVariant,
+                      color: cs.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -117,6 +118,8 @@ class _DebtSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final totalDebt = debtPayoff.totalDebt;
     final totalLimit = debtPayoff.debts.fold<double>(
       0,
@@ -130,12 +133,12 @@ class _DebtSummary extends StatelessWidget {
         gradient: LinearGradient(
           colors: [
             AppColors.expense.withValues(alpha: 0.1),
-            AppColors.surfaceContainerHighest,
+            isLight ? cs.surfaceContainerLow : cs.surfaceContainerHighest,
           ],
         ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: AppColors.expense.withValues(alpha: 0.2),
+          color: AppColors.expense.withValues(alpha: 0.25),
           width: 1,
         ),
       ),
@@ -162,7 +165,7 @@ class _DebtSummary extends StatelessWidget {
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.onSurface,
+                  color: cs.onSurface,
                 ),
               ),
             ],
@@ -182,13 +185,13 @@ class _DebtSummary extends StatelessWidget {
               _SummaryStat(
                 label: 'Tarjetas',
                 value: '${debtPayoff.debts.length}',
-                color: AppColors.primarySoft,
+                color: cs.primary,
               ),
               const SizedBox(width: 16),
               _SummaryStat(
                 label: 'Límite total',
                 value: 'S/ ${totalLimit.toStringAsFixed(0)}',
-                color: AppColors.onSurfaceVariant,
+                color: cs.onSurfaceVariant,
               ),
               const SizedBox(width: 16),
               _SummaryStat(
@@ -216,6 +219,7 @@ class _SummaryStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -223,7 +227,7 @@ class _SummaryStat extends StatelessWidget {
           label,
           style: GoogleFonts.manrope(
             fontSize: 11,
-            color: AppColors.onSurfaceVariant,
+            color: cs.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 2),
@@ -253,17 +257,18 @@ class _StrategySelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: AppColors.tonalCard(),
+      decoration: AppColors.tonalCardOf(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.psychology_rounded,
-                color: AppColors.primarySoft,
+                color: cs.primary,
                 size: 20,
               ),
               const SizedBox(width: 8),
@@ -272,7 +277,7 @@ class _StrategySelector extends StatelessWidget {
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.onSurface,
+                  color: cs.onSurface,
                 ),
               ),
             ],
@@ -354,19 +359,20 @@ class _StrategyCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: isSelected
-              ? AppColors.primary.withValues(alpha: 0.1)
-              : AppColors.surfaceContainer,
+              ? cs.primary.withValues(alpha: 0.12)
+              : cs.surfaceContainer,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isSelected
-                ? AppColors.primary.withValues(alpha: 0.4)
-                : AppColors.outlineVariant.withValues(alpha: 0.1),
+                ? cs.primary.withValues(alpha: 0.5)
+                : cs.outlineVariant.withValues(alpha: 0.35),
             width: isSelected ? 2 : 1,
           ),
         ),
@@ -377,9 +383,7 @@ class _StrategyCard extends StatelessWidget {
               children: [
                 Icon(
                   icon,
-                  color: isSelected
-                      ? AppColors.primarySoft
-                      : AppColors.onSurfaceVariant,
+                  color: isSelected ? cs.primary : cs.onSurfaceVariant,
                   size: 18,
                 ),
                 const SizedBox(width: 6),
@@ -388,9 +392,7 @@ class _StrategyCard extends StatelessWidget {
                   style: GoogleFonts.plusJakartaSans(
                     fontWeight: FontWeight.w700,
                     fontSize: 13,
-                    color: isSelected
-                        ? AppColors.primarySoft
-                        : AppColors.onSurface,
+                    color: isSelected ? cs.primary : cs.onSurface,
                   ),
                 ),
               ],
@@ -400,7 +402,7 @@ class _StrategyCard extends StatelessWidget {
               description,
               style: GoogleFonts.manrope(
                 fontSize: 10,
-                color: AppColors.onSurfaceVariant,
+                color: cs.onSurfaceVariant,
               ),
             ),
           ],
@@ -416,19 +418,20 @@ class _DebtRanking extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final sorted = debtPayoff.orderedDebts;
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: AppColors.tonalCard(),
+      decoration: AppColors.tonalCardOf(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.format_list_numbered_rounded,
-                color: AppColors.primarySoft,
+                color: cs.primary,
                 size: 20,
               ),
               const SizedBox(width: 8),
@@ -437,7 +440,7 @@ class _DebtRanking extends StatelessWidget {
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.onSurface,
+                  color: cs.onSurface,
                 ),
               ),
             ],
@@ -454,7 +457,7 @@ class _DebtRanking extends StatelessWidget {
               margin: EdgeInsets.only(bottom: i < sorted.length - 1 ? 12 : 0),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: AppColors.surfaceContainerHighest,
+                color: cs.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Column(
@@ -476,14 +479,14 @@ class _DebtRanking extends StatelessWidget {
                               style: GoogleFonts.plusJakartaSans(
                                 fontWeight: FontWeight.w600,
                                 fontSize: 14,
-                                color: AppColors.onSurface,
+                                color: cs.onSurface,
                               ),
                             ),
                             Text(
                               'TEA: ${(debt.annualInterestRate * 100).toStringAsFixed(0)}% | Pago mín: S/ ${debt.minimumPayment.toStringAsFixed(0)}',
                               style: GoogleFonts.manrope(
                                 fontSize: 11,
-                                color: AppColors.onSurfaceVariant,
+                                color: cs.onSurfaceVariant,
                               ),
                             ),
                           ],
@@ -509,7 +512,7 @@ class _DebtRanking extends StatelessWidget {
                             child: LinearProgressIndicator(
                               value: usedPercent / 100,
                               minHeight: 6,
-                              backgroundColor: AppColors.surfaceContainer,
+                              backgroundColor: cs.surfaceContainer,
                               valueColor: AlwaysStoppedAnimation<Color>(
                                 usedPercent > 80
                                     ? AppColors.expense
@@ -523,7 +526,7 @@ class _DebtRanking extends StatelessWidget {
                           '${usedPercent.toStringAsFixed(0)}%',
                           style: GoogleFonts.manrope(
                             fontSize: 11,
-                            color: AppColors.onSurfaceVariant,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -545,6 +548,8 @@ class _DebtFreeProjection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final monthsToPayoff = debtPayoff.estimatedMonthsToPayoff;
     final debtFreeDate = debtPayoff.estimatedDebtFreeDate;
     final totalInterest = debtPayoff.estimatedTotalInterest;
@@ -555,12 +560,12 @@ class _DebtFreeProjection extends StatelessWidget {
         gradient: LinearGradient(
           colors: [
             AppColors.income.withValues(alpha: 0.1),
-            AppColors.surfaceContainerHighest,
+            isLight ? cs.surfaceContainerLow : cs.surfaceContainerHighest,
           ],
         ),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: AppColors.income.withValues(alpha: 0.2),
+          color: AppColors.income.withValues(alpha: 0.25),
           width: 1,
         ),
       ),
@@ -587,7 +592,7 @@ class _DebtFreeProjection extends StatelessWidget {
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.onSurface,
+                  color: cs.onSurface,
                 ),
               ),
             ],
@@ -609,7 +614,7 @@ class _DebtFreeProjection extends StatelessWidget {
             'En aproximadamente $monthsToPayoff meses',
             style: GoogleFonts.manrope(
               fontSize: 13,
-              color: AppColors.onSurfaceVariant,
+              color: cs.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 16),
@@ -639,6 +644,7 @@ class _ProjectionStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -646,7 +652,7 @@ class _ProjectionStat extends StatelessWidget {
           label,
           style: GoogleFonts.manrope(
             fontSize: 11,
-            color: AppColors.onSurfaceVariant,
+            color: cs.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 2),
@@ -655,7 +661,7 @@ class _ProjectionStat extends StatelessWidget {
           style: GoogleFonts.plusJakartaSans(
             fontSize: 14,
             fontWeight: FontWeight.w700,
-            color: AppColors.onSurface,
+            color: cs.onSurface,
           ),
         ),
       ],
