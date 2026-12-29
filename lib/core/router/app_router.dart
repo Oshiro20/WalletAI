@@ -42,6 +42,11 @@ import '../../presentation/screens/onboarding/onboarding_screen.dart';
 // ─── Onboarding check (cache síncrona) ───────────────────────────────────────
 bool? _onboardingCache;
 
+/// Actualiza la caché síncrona de onboarding para evitar redirecciones en bucle
+void setOnboardingCompletedCache(bool completed) {
+  _onboardingCache = completed;
+}
+
 /// Verifica síncronamente si el onboarding fue completado
 /// Usa cache para evitar llamadas async en el redirect
 String? _checkOnboarding() {

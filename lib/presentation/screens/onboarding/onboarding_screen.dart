@@ -2,15 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 
 /// Clave usada para registrar si el onboarding ya fue completado
 const _kOnboardingDone = 'onboarding_completed';
 
-/// Guarda el flag de onboarding completado en SharedPreferences
+/// Guarda el flag de onboarding completado en SharedPreferences y actualiza la caché del router
 Future<void> markOnboardingComplete() async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.setBool(_kOnboardingDone, true);
+  setOnboardingCompletedCache(true);
 }
 
 /// Lee si el usuario ya completó el onboarding
@@ -103,6 +105,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     with TickerProviderStateMixin {
   final PageController _pageController = PageController();
   int _currentPage = 0;
+  bool _finishing = false;
 
   late final AnimationController _iconPulse;
   late final Animation<double> _pulseAnim;
@@ -139,6 +142,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Future<void> _finish() async {
+    if (_finishing) return;
+    _finishing = true;
     await markOnboardingComplete();
     if (mounted) context.go('/');
   }
