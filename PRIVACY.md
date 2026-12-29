@@ -8,7 +8,7 @@ Tus cuentas, transacciones, presupuestos, metas y categorías se almacenan local
 ## 2. Qué datos salen de tu dispositivo (solo en funciones conectadas)
 - **Cuenta del Ecosistema y Respaldo en la Nube (opcional):** usuario, metadatos de cuenta y archivo de respaldo (≤ 10 MB). Durante la beta cerrada, el respaldo en la nube **no está cifrado de extremo a extremo**.
 - **Asistente IA, voz y OCR de recibos (opcional, requiere sesión):** el texto de tu consulta o texto OCR extraído del recibo se envía a través de nuestro proxy autenticado en Render hacia proveedores de IA externos.
-- **Notificaciones bancarias (opcional):** requiere permiso explícito de acceso a notificaciones en Android; se procesan localmente para detectar montos/comercios sin guardar el texto completo de la notificación en preferencias planas.
+- **Sin lectura de notificaciones ni correos:** WalletAI no solicita permiso de acceso a notificaciones del sistema ni lee correos electrónicos. Puedes registrar movimientos manualmente, por voz, escaneando boletas o usando “Compartir” hacia WalletAI.
 - **Integración con MyLifeOS, tasas de cambio, FCM y OTA:** resumen mensual hacia MyLifeOS (si tienes cuenta vinculada), tasas de cambio públicas, Firebase Cloud Messaging y GitHub Releases.
 
 ## 3. Tus derechos y eliminación de datos (Ley 29733 — Perú)

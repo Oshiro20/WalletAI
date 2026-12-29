@@ -16,30 +16,21 @@ import '../../data/repositories/transaction_repository_impl.dart';
 import 'balance_provider.dart';
 import 'database_providers.dart';
 
-const String _bankListenerEnabledKey = 'bank_notif_listener_enabled';
 const String _pendingBankEventsKey = 'walletai_pending_bank_events_v1';
 
 class BankDetectionState {
-  final bool isAccessEnabled;
-  final bool isListenerEnabled;
   final List<DetectedBankTransaction> pending;
   final bool isProcessingShare;
 
   const BankDetectionState({
-    this.isAccessEnabled = false,
-    this.isListenerEnabled = true,
     this.pending = const [],
     this.isProcessingShare = false,
   });
 
   BankDetectionState copyWith({
-    bool? isAccessEnabled,
-    bool? isListenerEnabled,
     List<DetectedBankTransaction>? pending,
     bool? isProcessingShare,
   }) => BankDetectionState(
-    isAccessEnabled: isAccessEnabled ?? this.isAccessEnabled,
-    isListenerEnabled: isListenerEnabled ?? this.isListenerEnabled,
     pending: pending ?? this.pending,
     isProcessingShare: isProcessingShare ?? this.isProcessingShare,
   );
@@ -54,16 +45,13 @@ class BankDetectionNotifier extends StateNotifier<BankDetectionState> {
     unawaited(refresh());
   }
 
-  /// Registra el puente nativo para eventos bancarios en tiempo real y
-  /// comprobantes compartidos vía `ACTION_SEND` (imagen o texto).
+  /// Registra el puente nativo para comprobantes compartidos vía `ACTION_SEND` (imagen o texto).
   void initNativeBridge(GoRouter router) {
     if (_bridgeInitialized) return;
     _bridgeInitialized = true;
 
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'onBankEventsUpdated') {
-        await refresh();
-      } else if (call.method == 'onSharedPayload') {
+      if (call.method == 'onSharedPayload') {
         final raw = call.arguments;
         if (raw is Map) {
           await _handleSharedPayload(Map<String, dynamic>.from(raw), router);
@@ -92,16 +80,8 @@ class BankDetectionNotifier extends StateNotifier<BankDetectionState> {
   }
 
   Future<void> refresh() async {
-    var accessEnabled = false;
-    try {
-      accessEnabled =
-          await _channel.invokeMethod<bool>('isNotificationAccessEnabled') ??
-          false;
-    } catch (_) {}
-
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    final enabled = prefs.getBool(_bankListenerEnabledKey) ?? true;
     final raw = prefs.getString(_pendingBankEventsKey) ?? '[]';
 
     final parsed = <DetectedBankTransaction>[];
@@ -129,24 +109,7 @@ class BankDetectionNotifier extends StateNotifier<BankDetectionState> {
     }
 
     if (!mounted) return;
-    state = state.copyWith(
-      isAccessEnabled: accessEnabled,
-      isListenerEnabled: enabled,
-      pending: parsed,
-    );
-  }
-
-  Future<void> setListenerEnabled(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_bankListenerEnabledKey, enabled);
-    if (!mounted) return;
-    state = state.copyWith(isListenerEnabled: enabled);
-  }
-
-  Future<void> openNotificationAccessSettings() async {
-    try {
-      await _channel.invokeMethod('openNotificationAccessSettings');
-    } catch (_) {}
+    state = state.copyWith(pending: parsed);
   }
 
   Future<void> dismiss(String eventId) async {

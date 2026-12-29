@@ -59,21 +59,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Detector local de notificaciones bancarias (Yape, Interbank, BCP, BBVA, Scotiabank) -->
-        <service
-            android:name=".BankNotificationListenerService"
-            android:label="WalletAI – Detector bancario"
-            android:exported="true"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
-        <receiver
-            android:name=".BankNotificationActionReceiver"
-            android:exported="false" />
-
         <!-- ─── Widget Balance ──────────────────────────────────────── -->
         <receiver
             android:name="com.finanzas.aplicativo_gastos.BalanceWidget"
