@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > **Estado del Proyecto**: 🟢 PRODUCCIÓN ACTIVA
-> **Versión Actual**: v1.8.12
+> **Versión Actual**: v1.8.13
 > **Repositorio**: `Oshiro20/WalletAI`
 
 Aplicativo inteligente de control de gastos, ingresos, presupuestos y patrimonio con IA integrada y detección automática de transacciones bancarias peruanas, desarrollado en Flutter con enfoque **Offline-First**.
