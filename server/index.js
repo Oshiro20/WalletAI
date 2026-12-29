@@ -429,6 +429,24 @@ const feedbackLimiter = rateLimit({
     message: { error: 'Has enviado demasiados reportes recientes. Intenta más tarde.' },
 });
 
+const backupLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => (req.user?.id ? `bk:${req.user.id}` : `bk:${ipKeyGenerator(req.ip)}`),
+    message: { error: 'Demasiadas subidas de respaldo recientes. Espera unos minutos.' },
+});
+
+const ecosystemLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => (req.user?.id ? `eco:${req.user.id}` : `eco:${ipKeyGenerator(req.ip)}`),
+    message: { error: 'Demasiadas solicitudes de sincronización. Espera un momento.' },
+});
+
 // ─── Validación Base64 y Cuotas Atómicas de IA ────────────────────────────────
 
 function decodeStrictBase64(input) {
@@ -445,7 +463,13 @@ function decodeStrictBase64(input) {
 
 async function consumeAiQuota(userId, isMedia, username = '') {
     if (!(await ensureCloudSchema())) {
-        return { allowed: true };
+        if (isUnlimitedAiUser(username)) {
+            return { allowed: true, unlimited: true };
+        }
+        return {
+            allowed: false,
+            message: 'Cuota de IA temporalmente no disponible. Intenta en unos minutos.',
+        };
     }
     const pool = getPool();
 
@@ -2130,7 +2154,7 @@ app.get('/api/backup/status', requireAuth, async (req, res) => {
     }
 });
 
-app.post('/api/backup/upload', requireAuth, backupJsonParser, async (req, res) => {
+app.post('/api/backup/upload', requireAuth, backupLimiter, backupJsonParser, async (req, res) => {
     try {
         if (!(await ensureCloudSchema())) {
             return res.status(503).json({
@@ -2266,7 +2290,7 @@ app.get('/api/backup/download', requireAuth, async (req, res) => {
 
 // ─── Endpoints de Ecosistema (WalletAI <-> MyLifeOS) ──────────────────────────
 
-app.put('/api/ecosystem/summary', requireAuth, async (req, res) => {
+app.put('/api/ecosystem/summary', requireAuth, ecosystemLimiter, async (req, res) => {
     try {
         if (!(await ensureCloudSchema())) {
             return res.status(503).json({
@@ -2279,6 +2303,13 @@ app.put('/api/ecosystem/summary', requireAuth, async (req, res) => {
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
             return res.status(400).json({ error: 'Payload de resumen inválido.' });
         }
+        const serialized = JSON.stringify(payload);
+        if (Buffer.byteLength(serialized, 'utf8') > 256 * 1024) {
+            return res.status(413).json({
+                error: 'PAYLOAD_TOO_LARGE',
+                message: 'El resumen excede el límite de 256 KB.',
+            });
+        }
 
         const pool = getPool();
         const result = await pool.query(
@@ -2288,7 +2319,7 @@ app.put('/api/ecosystem/summary', requireAuth, async (req, res) => {
                 payload_json = EXCLUDED.payload_json,
                 updated_at = NOW()
              RETURNING updated_at`,
-            [req.user.id, JSON.stringify(payload)]
+            [req.user.id, serialized]
         );
 
         return res.json({
@@ -2301,7 +2332,7 @@ app.put('/api/ecosystem/summary', requireAuth, async (req, res) => {
     }
 });
 
-app.get('/api/ecosystem/summary', requireAuth, async (req, res) => {
+app.get('/api/ecosystem/summary', requireAuth, ecosystemLimiter, async (req, res) => {
     try {
         if (!(await ensureCloudSchema())) {
             return res.status(503).json({
@@ -2337,7 +2368,7 @@ app.get('/api/ecosystem/summary', requireAuth, async (req, res) => {
     }
 });
 
-app.post('/api/ecosystem/pending-transactions', requireAuth, async (req, res) => {
+app.post('/api/ecosystem/pending-transactions', requireAuth, ecosystemLimiter, async (req, res) => {
     try {
         if (!(await ensureCloudSchema())) {
             return res.status(503).json({
@@ -2352,29 +2383,60 @@ app.post('/api/ecosystem/pending-transactions', requireAuth, async (req, res) =>
             return res.status(400).json({ error: 'El monto debe ser un número mayor a 0.' });
         }
 
-        const id = String(body.id || crypto.randomUUID());
-        const source = String(body.source || 'mylifeos');
+        let id;
+        if (body.id !== undefined && body.id !== null && body.id !== '') {
+            const candidateId = String(body.id).trim();
+            if (typeof body.id !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(candidateId)) {
+                return res.status(400).json({ error: 'Identificador de transacción inválido.' });
+            }
+            id = candidateId;
+        } else {
+            id = crypto.randomUUID();
+        }
+
+        const source = String(body.source || 'mylifeos').slice(0, 32);
+        const rawItems = Array.isArray(body.items) ? body.items : [];
+        if (rawItems.length > 100) {
+            return res.status(400).json({ error: 'Máximo 100 ítems por transacción pendiente.' });
+        }
+
         const payload = {
             id,
             source,
             type: body.type === 'income' ? 'income' : 'expense',
             amount,
-            currency: String(body.currency || 'PEN'),
-            description: String(body.description || 'Compra desde MyLifeOS'),
-            categoryHint: String(body.categoryHint || 'Alimentación'),
-            date: body.date ? String(body.date) : new Date().toISOString(),
-            items: Array.isArray(body.items) ? body.items : [],
+            currency: String(body.currency || 'PEN').slice(0, 8),
+            description: String(body.description || 'Compra desde MyLifeOS').slice(0, 200),
+            categoryHint: String(body.categoryHint || 'Alimentación').slice(0, 80),
+            date: body.date ? String(body.date).slice(0, 40) : new Date().toISOString(),
+            items: rawItems,
         };
+        const serializedPayload = JSON.stringify(payload);
+        if (Buffer.byteLength(serializedPayload, 'utf8') > 64 * 1024) {
+            return res.status(413).json({
+                error: 'PAYLOAD_TOO_LARGE',
+                message: 'El detalle de la transacción excede el límite de 64 KB.',
+            });
+        }
 
         const pool = getPool();
-        await pool.query(
+        const result = await pool.query(
             `INSERT INTO ecosystem_pending_tx (id, user_id, source, payload_json, status, created_at)
              VALUES ($1, $2, $3, $4::jsonb, 'pending', NOW())
              ON CONFLICT (id) DO UPDATE SET
                 payload_json = EXCLUDED.payload_json,
-                status = 'pending'`,
-            [id, req.user.id, source, JSON.stringify(payload)]
+                status = 'pending'
+             WHERE ecosystem_pending_tx.user_id = EXCLUDED.user_id
+             RETURNING id`,
+            [id, req.user.id, source, serializedPayload]
         );
+
+        if (result.rowCount === 0) {
+            return res.status(409).json({
+                error: 'TRANSACTION_ID_CONFLICT',
+                message: 'El identificador de transacción no pertenece a tu cuenta.',
+            });
+        }
 
         return res.status(201).json({
             success: true,
@@ -2387,7 +2449,7 @@ app.post('/api/ecosystem/pending-transactions', requireAuth, async (req, res) =>
     }
 });
 
-app.get('/api/ecosystem/pending-transactions', requireAuth, async (req, res) => {
+app.get('/api/ecosystem/pending-transactions', requireAuth, ecosystemLimiter, async (req, res) => {
     try {
         if (!(await ensureCloudSchema())) {
             return res.status(503).json({
@@ -2474,6 +2536,7 @@ app.get('/api/mylifeos/backup/status', requireAuth, async (req, res) => {
 app.post(
     '/api/mylifeos/backup/upload',
     requireAuth,
+    backupLimiter,
     express.raw({ type: 'application/zip', limit: '20mb' }),
     (req, res, next) => {
         if (Buffer.isBuffer(req.body)) return next();
@@ -2685,6 +2748,35 @@ app.use((err, req, res, next) => {
     });
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
     console.log(`🚀 Backend running on port ${PORT}`);
 });
+
+process.on('unhandledRejection', (reason) => {
+    console.error('[PROCESS] unhandledRejection:', reason);
+});
+
+let shuttingDown = false;
+function gracefulShutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[PROCESS] ${signal} recibido, cerrando servidor...`);
+    const forceTimer = setTimeout(() => {
+        console.error('[PROCESS] Timeout cerrando servidor, saliendo.');
+        process.exit(1);
+    }, 10000);
+    if (typeof forceTimer.unref === 'function') forceTimer.unref();
+
+    server.close(async () => {
+        try {
+            if (pgPool) await pgPool.end();
+        } catch (err) {
+            console.error('[PROCESS] Error cerrando pgPool:', err.message);
+        }
+        clearTimeout(forceTimer);
+        process.exit(0);
+    });
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

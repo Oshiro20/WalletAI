@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:showcaseview/showcaseview.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/ecosystem_sync_service.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../data/datasources/notification_service.dart';
 import '../transactions/transaction_search_delegate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -69,7 +70,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             content: Text(
               '🔄 $imported movimiento(s) importado(s) desde MyLifeOS',
             ),
-            backgroundColor: const Color(0xFF00C896),
+            backgroundColor: AppColors.incomeOf(context),
           ),
         );
       }

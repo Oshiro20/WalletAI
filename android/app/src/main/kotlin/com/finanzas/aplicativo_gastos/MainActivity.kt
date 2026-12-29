@@ -282,15 +282,29 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun copySharedUriToCache(uri: Uri): String? {
+        val maxBytes = 10L * 1024L * 1024L // Tope de 10 MB para comprobantes compartidos
+        val outFile = File(cacheDir, "shared_voucher_${System.currentTimeMillis()}.jpg")
         return try {
-            val outFile = File(cacheDir, "shared_voucher_${System.currentTimeMillis()}.jpg")
+            var total = 0L
+            val buffer = ByteArray(8192)
             contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(outFile).use { output ->
-                    input.copyTo(output)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        total += read
+                        if (total > maxBytes) {
+                            output.close()
+                            if (outFile.exists()) outFile.delete()
+                            return null
+                        }
+                        output.write(buffer, 0, read)
+                    }
                 }
             }
             if (outFile.exists() && outFile.length() > 0) outFile.absolutePath else null
         } catch (_: Exception) {
+            if (outFile.exists()) outFile.delete()
             null
         }
     }
