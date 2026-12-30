@@ -97,6 +97,20 @@ class SettingsScreen extends ConsumerWidget {
             onTap: () => context.push('/savings'),
           ),
           ListTile(
+            leading: const Icon(Icons.account_balance_outlined),
+            title: const Text('Patrimonio Neto'),
+            subtitle: const Text('Activos, pasivos y salud financiera'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/net-worth'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.credit_score_outlined),
+            title: const Text('Plan de Liquidación'),
+            subtitle: const Text('Estrategia avalancha o bola de nieve'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/debt-payoff'),
+          ),
+          ListTile(
             leading: const Icon(Icons.flight_outlined),
             title: const Text('Viajes Especiales'),
             subtitle: const Text('Agrupa gastos con presupuestos separados'),

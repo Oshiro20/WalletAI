@@ -114,11 +114,28 @@ class DashboardWidgetConfig {
 
 const _prefsKey = 'dashboard_layout_v1';
 
-/// Configuración por defecto del dashboard
+/// Configuración por defecto del dashboard (curada: 6 widgets clave visibles,
+/// con Acciones Rápidas en 2.º lugar; los otros 5 son opt-in en Personalizar).
 List<DashboardWidgetConfig> _defaultLayout() {
-  final types = DashboardWidgetType.values;
-  return List.generate(types.length, (i) {
-    return DashboardWidgetConfig(type: types[i], visible: true, order: i);
+  const ordered = <(DashboardWidgetType, bool)>[
+    (DashboardWidgetType.balanceSummary, true),
+    (DashboardWidgetType.quickActions, true),
+    (DashboardWidgetType.recentTransactions, true),
+    (DashboardWidgetType.recurringPayments, true),
+    (DashboardWidgetType.budgetProgress, true),
+    (DashboardWidgetType.savingsGoals, true),
+    (DashboardWidgetType.categoryBreakdown, false),
+    (DashboardWidgetType.monthlyTrend, false),
+    (DashboardWidgetType.monthProjection, false),
+    (DashboardWidgetType.monthComparison, false),
+    (DashboardWidgetType.budgetRule, false),
+  ];
+  return List.generate(ordered.length, (i) {
+    return DashboardWidgetConfig(
+      type: ordered[i].$1,
+      visible: ordered[i].$2,
+      order: i,
+    );
   });
 }
 

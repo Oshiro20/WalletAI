@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -375,34 +376,58 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                             });
                           },
                           onDelete: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final deletedLabel = AppLocalizations.of(
+                              context,
+                            )!.transactionDeleted;
+                            final expenseColor = AppColors.expenseOf(context);
+                            final repository = ref.read(
+                              transactionRepositoryProvider,
+                            );
+                            final deleted = transaction;
                             try {
-                              final repository = ref.read(
-                                transactionRepositoryProvider,
-                              );
-                              await repository.deleteTransaction(
-                                transaction.id,
-                              );
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      AppLocalizations.of(
-                                        context,
-                                      )!.transactionDeleted,
-                                    ),
-                                    backgroundColor: AppColors.expense,
+                              await HapticFeedback.lightImpact();
+                              await repository.deleteTransaction(deleted.id);
+                              messenger.clearSnackBars();
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(deletedLabel),
+                                  backgroundColor: expenseColor,
+                                  action: SnackBarAction(
+                                    label: 'Deshacer',
+                                    textColor: Colors.white,
+                                    onPressed: () async {
+                                      try {
+                                        await repository.addTransaction(
+                                          transaction:
+                                              deleted.toCompanion(true),
+                                          accountId: deleted.accountId,
+                                          amount: deleted.amount,
+                                          type: deleted.type,
+                                          destinationAccountId:
+                                              deleted.destinationAccountId,
+                                        );
+                                      } catch (restoreErr) {
+                                        messenger.showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'No se pudo restaurar: $restoreErr',
+                                            ),
+                                            backgroundColor: Colors.red,
+                                          ),
+                                        );
+                                      }
+                                    },
                                   ),
-                                );
-                              }
+                                ),
+                              );
                             } catch (e) {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text('Error al eliminar: $e'),
-                                    backgroundColor: Colors.red,
-                                  ),
-                                );
-                              }
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text('Error al eliminar: $e'),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
                             }
                           },
                           onDuplicate: () {

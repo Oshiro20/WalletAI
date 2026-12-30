@@ -99,6 +99,18 @@ class QuickActions extends StatelessWidget {
                 color: cs.secondary,
                 onTap: () => context.push('/accounts'),
               ),
+              _QuickActionChip(
+                icon: Icons.account_balance_rounded,
+                label: 'Patrimonio',
+                color: cs.primary,
+                onTap: () => context.push('/net-worth'),
+              ),
+              _QuickActionChip(
+                icon: Icons.credit_score_rounded,
+                label: 'Deudas',
+                color: AppColors.expenseOf(context),
+                onTap: () => context.push('/debt-payoff'),
+              ),
             ],
           ),
         ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../providers/theme_provider.dart';
 
 class ThemeSettingsScreen extends ConsumerWidget {
@@ -275,7 +276,7 @@ class _PreviewCard extends StatelessWidget {
                   child: _StatChip(
                     label: 'Ingresos',
                     value: 'S/ 6,000',
-                    color: const Color(0xFF10B981),
+                    color: AppColors.incomeOf(context),
                     icon: Icons.arrow_upward,
                   ),
                 ),
@@ -284,7 +285,7 @@ class _PreviewCard extends StatelessWidget {
                   child: _StatChip(
                     label: 'Gastos',
                     value: 'S/ 1,750',
-                    color: const Color(0xFFEF4444),
+                    color: AppColors.expenseOf(context),
                     icon: Icons.arrow_downward,
                   ),
                 ),
